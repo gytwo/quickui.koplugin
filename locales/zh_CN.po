@@ -1958,8 +1958,32 @@ msgid "Book Switcher: Remove"
 msgstr "书籍切换器：移除"
 
 # ============================================================
-# Page Scrubber / YueDu
+# Page Preview (standalone) / Page Scrubber / YueDu
 # ============================================================
+
+msgid "Page Preview: Grid"
+msgstr "页面预览-网格"
+
+msgid "Bookmark added"
+msgstr "已添加书签"
+
+msgid "Bookmark removed"
+msgstr "已移除书签"
+
+msgid "Bookmarks are not available."
+msgstr "书签功能不可用。"
+
+msgid "Could not change the bookmark for this page."
+msgstr "无法更改此页的书签。"
+
+msgid "Page Preview: Simple Grid"
+msgstr "页面预览-简单网格"
+
+msgid "Page Preview is not available for this document."
+msgstr "此文档无法使用页面预览。"
+
+msgid "Open a book first."
+msgstr "请先打开一本书。"
 
 msgid "Page Scrubber: Grid"
 msgstr "Page Scrubber-网格"
@@ -1984,3 +2008,15 @@ msgstr "月读-拉取微信评论"
 
 msgid "Book - Fetch FanQie Reviews"
 msgstr "月读-拉取番茄段评"
+
+msgid "Page Browser"
+msgstr "页面浏览"
+
+msgid "Disable bottom swipe"
+msgstr "关闭底部上滑"
+
+msgid "Bottom swipe opens Simple Grid"
+msgstr "底部上滑打开简单网格"
+
+msgid "Bottom swipe opens Grid"
+msgstr "底部上滑打开网格"
