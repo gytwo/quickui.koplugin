@@ -12,6 +12,7 @@ end
 
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local Dispatcher = require("dispatcher")
+local Event = require("ui/event")
 local UIManager = require("ui/uimanager")
 local Device = require("device")
 local Screen = Device.screen
@@ -149,9 +150,93 @@ function QuickUI:init()
         logger.warn("QuickUI: Updates failed to load")
     end
 
+    -- Swipe up to open a preview
+    self:installSwipeUpPatch()
+
     self:registerDispatcherActions()
 
     logger.info("QuickUI: init completed")
+end
+
+-- ============================================================
+-- Swipe up to open a page preview
+-- ============================================================
+--
+-- KOReader opens its typography menu when you swipe up from the bottom edge
+-- (ReaderConfig:onSwipeShowConfigMenu). If the user picked a preview view in
+-- Settings, open that instead; when nothing is picked the original handler runs
+-- untouched, so the native menu behaves exactly as before.
+
+local SWIPE_UP_SETTINGS_KEY = "qa_swipe_up_view"
+
+local swipe_up_patched = false
+
+function QuickUI:installSwipeUpPatch()
+    if swipe_up_patched then return end
+    local ok, ReaderConfig = pcall(require, "apps/reader/modules/readerconfig")
+    if not (ok and type(ReaderConfig) == "table") then
+        logger.warn("QuickUI: swipe-up patch skipped, ReaderConfig unavailable")
+        return
+    end
+    local orig = ReaderConfig.onSwipeShowConfigMenu
+    if type(orig) ~= "function" then
+        logger.warn("QuickUI: swipe-up patch skipped, onSwipeShowConfigMenu missing")
+        return
+    end
+    swipe_up_patched = true
+
+    ReaderConfig.onSwipeShowConfigMenu = function(self_rc, ges, ...)
+        if ges and ges.direction == "north" then
+            local choice
+            local ok_get, value = pcall(function()
+                return Utils.get(SWIPE_UP_SETTINGS_KEY, nil)
+            end)
+            if ok_get then choice = value end
+
+            local ui = self_rc and self_rc.ui
+            if (choice == "grid" or choice == "grid_simple") and ui and ui.document then
+                local ok_pp, PP = pcall(require, "qui_actions/qa_page_preview")
+                if ok_pp and PP then
+                    local opener = (choice == "grid") and "openGrid" or "openSimpleGrid"
+                    local ok_open = pcall(function() PP[opener](ui) end)
+                    if ok_open then
+                        -- The gesture has to be consumed, not merely
+                        -- acknowledged. ReaderRolling may have already started
+                        -- a pan for this same swipe; clear that state so it does
+                        -- not keep driving the reader underneath the preview.
+                        pcall(function()
+                            local rr = ui.rolling
+                            if rr then
+                                rr._pan_started = false
+                                rr._pan_has_scrolled = false
+                            end
+                            local rp = ui.paging
+                            if rp then
+                                rp._pan_started = false
+                                rp._pan_has_scrolled = false
+                            end
+                            if UIManager.currently_scrolling ~= nil then
+                                UIManager.currently_scrolling = false
+                            end
+                        end)
+                        pcall(function()
+                            ui:handleEvent(Event:new("HandledAsSwipe"))
+                        end)
+                        -- ReaderRolling's pan can be re-armed after the current
+                        -- dispatch round, so repeat the notification once the
+                        -- event loop has drained.
+                        UIManager:nextTick(function()
+                            pcall(function()
+                                ui:handleEvent(Event:new("HandledAsSwipe"))
+                            end)
+                        end)
+                        return true
+                    end
+                end
+            end
+        end
+        return orig(self_rc, ges, ...)
+    end
 end
 
 -- ============================================================
