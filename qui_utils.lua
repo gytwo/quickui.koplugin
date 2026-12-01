@@ -73,10 +73,17 @@
         qa_bb_inactive_color = "",
         qa_bb_accent_color = "",
         qa_bb_labels = false,
-        qa_bb_tabs = {"home","bookshelf_toggle", "continue","qa_add_bb_tab", "reading_insights", "zlibrary_search", "fanqie_search", "fanqie_shelf_or_toc", "reader_sliders", "page_scrubber_grid"},
+        qa_bb_tabs = {"home","bookshelf_toggle", "continue","qa_add_bb_tab", "reading_insights", "zlibrary_search", "fanqie_search", "fanqie_shelf_or_toc", "reader_sliders", "page_preview_grid_simple"},
         qa_bb_reader_enabled = true,
         qa_bb_hide_in_pdf = true,
     
+        -- What an upward swipe from the bottom edge of the screen opens.
+        -- Anything other than a known view means "keep KOReader's own menu", so
+        -- this is left nil: when it is nil the key is simply absent from a
+        -- saved preset, and applying a preset then leaves the current choice
+        -- alone -- which is what "not selected" should do.
+        qa_swipe_up_view = nil,
+
         -- Common Settings
         qa_common_enabled = true,
         qa_common_tab_icon = "star.empty",
@@ -103,7 +110,7 @@
             "book_qp_remote", "bookshelf_toggle", "Sui-toggle",
             "book_close_to_desktop", "book_open_shelf", "book_close_desktop",
             "fontlist", "artgallery_show",
-            "page_scrubber_grid", "page_scrubber_study",
+            "page_preview_grid_simple", "page_preview_grid",
             "inkaway_booknotes", "inkaway_annotate", "fingerink_bar",
             "book_qp_review_bind", "book_qp_reviews_link_switch", "book_qp_fanqie_reviews_switch",
             "weread_fetch_underlines", "fanqie_fetchlocalreview", "fanqie_review_cache_manager",
@@ -388,6 +395,10 @@
                 "qa_common_reading_bg_enabled",
                 "qa_common_reading_bg_transparency",
                 "qa_common_reading_bg_image",
+                -- What an upward swipe from the bottom edge opens. Only a
+                -- chosen view is stored; the default (nil) means "no override"
+                -- and simply stays out of the preset.
+                "qa_swipe_up_view",
             },
             cover = {
                 "cover_enabled", "cover_placeholder_style", "cover_badge_size",
