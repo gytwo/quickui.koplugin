@@ -1621,16 +1621,46 @@ function QA.registerAllActions()
     end, pluginAvailable("annotationsviewer"))
 
     -- ============================================================
-    -- Page Scrubber: Grid
+    -- Page Preview (standalone, no page_scrubber plugin needed)
     -- ============================================================
+    -- Resolve the live reader UI. ctx.readerui is only set by some callers, so
+    -- fall back to the reader singleton.
+    local function liveReaderUI(ctx)
+        if ctx and ctx.readerui then return ctx.readerui end
+        local ok, RUI = pcall(require, "apps/reader/readerui")
+        return ok and RUI and RUI.instance or nil
+    end
+
+    local function openPagePreview(ctx, opener_name)
+        closeTouchMenu(ctx)
+        local ui = liveReaderUI(ctx)
+        if not (ui and ui.document) then
+            UIManager:show(InfoMessage:new{
+                text = _("Open a book first."), timeout = 2 })
+            return
+        end
+        local ok, PP = pcall(require, "qui_actions/qa_page_preview")
+        if not (ok and PP) then
+            logger.warn("QuickUI: page preview module failed to load")
+            return
+        end
+        local opened = PP[opener_name](ui)
+        if not opened then
+            UIManager:show(InfoMessage:new{
+                text = _("Page Preview is not available for this document."), timeout = 2 })
+        end
+    end
+
     QA.registerAction(
-        "page_scrubber_grid", _("Page Scrubber: Grid"),
+        "page_preview_grid", _("Page Preview: Grid"),
+        "nerd:ED38", false, "reader",
+        function(ctx) openPagePreview(ctx, "openGrid") end
+    )
+
+    QA.registerAction(
+        "page_preview_grid_simple", _("Page Preview: Simple Grid"),
         "nerd:E88E", false, "reader",
-        function(ctx)
-            closeTouchMenu(ctx)
-            UIManager:broadcastEvent(Event:new("PageScrubberGrid"))
-        end,
-        pluginAvailable("page_scrubber")
+        function(ctx) openPagePreview(ctx, "openSimpleGrid") end
     )
 
     -- ============================================================
