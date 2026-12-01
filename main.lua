@@ -198,7 +198,10 @@ function QuickUI:installSwipeUpPatch()
                 local ok_pp, PP = pcall(require, "qui_actions/qa_page_preview")
                 if ok_pp and PP then
                     local opener = (choice == "grid") and "openGrid" or "openSimpleGrid"
-                    local ok_open = pcall(function() PP[opener](ui) end)
+                    -- The third argument marks this as opened by the swipe-up
+                    -- gesture, so the same gesture does not immediately close
+                    -- the view it just opened.
+                    local ok_open = pcall(function() PP[opener](ui, nil, true) end)
                     if ok_open then
                         -- The gesture has to be consumed, not merely
                         -- acknowledged. ReaderRolling may have already started
