@@ -1987,3 +1987,39 @@ msgstr "Book - загрузить отзывы WeChat"
 
 msgid "Book - Fetch FanQie Reviews"
 msgstr "Book - загрузить отзывы FanQie"
+
+msgid "Page Preview: Grid"
+msgstr "Просмотр страниц: сетка"
+
+msgid "Page Preview: Simple Grid"
+msgstr "Просмотр страниц: простая сетка"
+
+msgid "Page Preview is not available for this document."
+msgstr "Просмотр страниц недоступен для этого документа."
+
+msgid "Open a book first."
+msgstr "Сначала откройте книгу."
+
+msgid "Bookmark added"
+msgstr "Закладка добавлена"
+
+msgid "Bookmark removed"
+msgstr "Закладка удалена"
+
+msgid "Bookmarks are not available."
+msgstr "Закладки недоступны."
+
+msgid "Could not change the bookmark for this page."
+msgstr "Не удалось изменить закладку для этой страницы."
+
+msgid "Page Browser"
+msgstr "Просмотр страниц"
+
+msgid "Disable bottom swipe"
+msgstr "Отключить свайп снизу"
+
+msgid "Bottom swipe opens Simple Grid"
+msgstr "Свайп снизу открывает простую сетку"
+
+msgid "Bottom swipe opens Grid"
+msgstr "Свайп снизу открывает сетку"
