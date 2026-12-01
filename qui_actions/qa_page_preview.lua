@@ -49,6 +49,10 @@ local PagePreview = InputContainer:extend{
     transparent = true,
     view_mode = "grid",        -- "grid" | "grid_simple"
     initial_page = nil,        -- page to start on (defaults to the current one)
+    -- True when the viewer was opened by swiping up from the bottom edge. The
+    -- same gesture keeps being dispatched afterwards, so in that case an upward
+    -- swipe must not be treated as a dismiss.
+    opened_by_swipe_up = false,
 }
 
 -- ============================================================
@@ -2284,13 +2288,16 @@ function PagePreview:onSwipe(_, ges)
     elseif dir == "east" then
         self:_step(self.is_rtl and 1 or -1)
     elseif dir == "south" then
-        -- Swipe down dismisses the viewer.
-        --
-        -- Swipe UP deliberately does not close it: the viewer can be opened by
-        -- swiping up from the bottom edge, and KOReader keeps dispatching that
-        -- same direction after the widget is shown. Treating "north" as a close
-        -- made the preview vanish right after opening.
+        -- Swipe down always dismisses.
         self:_close()
+    elseif dir == "north" then
+        -- Swipe up dismisses too, EXCEPT when the viewer was opened by a
+        -- swipe up from the bottom edge. In that case the very same gesture
+        -- keeps being dispatched after the widget appears, and treating it as
+        -- a close made the preview vanish right after opening.
+        if not self.opened_by_swipe_up then
+            self:_close()
+        end
     end
     return true
 end
@@ -2327,6 +2334,8 @@ function PagePreview:_switchViewMode()
     UIManager:nextTick(function()
         if not (ui and ui.document) then return end
         local ok, err = pcall(function()
+            -- No swipe-up flag: switching views is a deliberate action, so the
+            -- new instance dismisses on an upward swipe like any other.
             if target == "grid" then
                 PagePreviewModule.openGrid(ui, page)
             else
@@ -2394,7 +2403,7 @@ end
 -- ============================================================
 
 -- Open a page browser. Returns false when there is nothing to show.
-local function open(ui, mode, initial_page)
+local function open(ui, mode, initial_page, opened_by_swipe_up)
     if not ui then
         local ok, RUI = pcall(require, "apps/reader/readerui")
         ui = ok and RUI and RUI.instance or nil
@@ -2424,6 +2433,7 @@ local function open(ui, mode, initial_page)
         view_mode = mode or "grid",
         initial_page = initial_page,
         transparent = (mode == "grid_simple"),
+        opened_by_swipe_up = opened_by_swipe_up and true or false,
     }
     if widget._invalid then
         logger.warn("QuickUI PagePreview: widget marked invalid (ui="
@@ -2442,12 +2452,12 @@ end
 -- into the `ui` slot. Both conventions are handled below so every argument --
 -- including the initial page -- survives.
 
-function PagePreviewModule.openGrid(ui, initial_page)
-    local args = { ui, initial_page }
+function PagePreviewModule.openGrid(ui, initial_page, opened_by_swipe_up)
+    local args = { ui, initial_page, opened_by_swipe_up }
     if ui == PagePreviewModule then
-        args = { initial_page }
+        args = { initial_page, opened_by_swipe_up }
     end
-    local ok, result = pcall(open, args[1], "grid", args[2])
+    local ok, result = pcall(open, args[1], "grid", args[2], args[3])
     if not ok then
         logger.warn("QuickUI PagePreview: openGrid raised: " .. tostring(result))
         return false
@@ -2455,12 +2465,12 @@ function PagePreviewModule.openGrid(ui, initial_page)
     return result
 end
 
-function PagePreviewModule.openSimpleGrid(ui, initial_page)
-    local args = { ui, initial_page }
+function PagePreviewModule.openSimpleGrid(ui, initial_page, opened_by_swipe_up)
+    local args = { ui, initial_page, opened_by_swipe_up }
     if ui == PagePreviewModule then
-        args = { initial_page }
+        args = { initial_page, opened_by_swipe_up }
     end
-    local ok, result = pcall(open, args[1], "grid_simple", args[2])
+    local ok, result = pcall(open, args[1], "grid_simple", args[2], args[3])
     if not ok then
         logger.warn("QuickUI PagePreview: openSimpleGrid raised: " .. tostring(result))
         return false
