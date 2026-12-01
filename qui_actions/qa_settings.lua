@@ -1036,6 +1036,49 @@ function QA.buildRootMenuItems()
         end,
     })
 
+    -- Page browser: what an upward swipe from the bottom edge opens. Greyed out
+    -- outside the reader, since there is no book to preview there.
+    table.insert(items, {
+        text = _("Page Browser"),
+        enabled_func = function()
+            local RUI = require("apps/reader/readerui")
+            return RUI and RUI.instance ~= nil
+        end,
+        sub_item_table_func = function()
+            local function current()
+                local v = Utils.get("qa_swipe_up_view", nil)
+                if v == "grid" or v == "grid_simple" then return v end
+                return nil
+            end
+            local function pick(value)
+                return function(touchmenu_instance)
+                    Utils.set("qa_swipe_up_view", value)
+                    if touchmenu_instance then touchmenu_instance:updateItems() end
+                end
+            end
+            return {
+                {
+                    text = _("Disable bottom swipe"),
+                    radio = true,
+                    checked_func = function() return current() == nil end,
+                    callback = pick(nil),
+                },
+                {
+                    text = _("Bottom swipe opens Simple Grid"),
+                    radio = true,
+                    checked_func = function() return current() == "grid_simple" end,
+                    callback = pick("grid_simple"),
+                },
+                {
+                    text = _("Bottom swipe opens Grid"),
+                    radio = true,
+                    checked_func = function() return current() == "grid" end,
+                    callback = pick("grid"),
+                },
+            }
+        end,
+    })
+
     table.insert(items, {
         text = _("Quick Actions"),
         sub_item_table = QA.getQuickActionsSubmenu(),
