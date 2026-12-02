@@ -235,8 +235,23 @@ end
 
 -- ---- cache ----
 
+-- Rendered backgrounds live under koreader/cache/quickui/, not inside the
+-- plugin directory: the plugin folder may be read-only (or get replaced on
+-- update), and cache files belong with the rest of KOReader's cache.
 local function rbg_cache_dir()
-    local dir = Utils.getPluginDir() .. "cache/"
+    local base
+    local ok, DataStorage = pcall(require, "datastorage")
+    if ok and DataStorage and DataStorage.getDataDir then
+        local ok_dir, dir = pcall(function() return DataStorage:getDataDir() end)
+        if ok_dir and dir then base = dir end
+    end
+    if not base then
+        -- Fall back to the plugin directory if DataStorage is unavailable.
+        base = Utils.getPluginDir()
+    end
+    local dir = base .. "/cache/quickui/"
+    -- lfs.mkdir is not recursive; create the intermediate cache/ first.
+    pcall(function() lfs.mkdir(base .. "/cache") end)
     pcall(function() lfs.mkdir(dir) end)
     return dir
 end
