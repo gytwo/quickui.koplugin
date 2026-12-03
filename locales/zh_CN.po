@@ -2000,14 +2000,17 @@ msgstr "月读-关闭桌面"
 msgid "Book - Remote Management"
 msgstr "月读-远程管理"
 
-msgid "Book - Bind Book Source"
-msgstr "月读-关联书源"
+msgid "Book - Bind Reviews Source"
+msgstr "月读-关联段评"
 
-msgid "Book - Fetch WeChat Reviews"
-msgstr "月读-拉取微信评论"
+msgid "Book - Ask Book"
+msgstr "月读-问书"
 
-msgid "Book - Fetch FanQie Reviews"
-msgstr "月读-拉取番茄段评"
+msgid "Book - Reading Report"
+msgstr "月读-读书报告"
+
+msgid "Book - Close to Desktop"
+msgstr "月读-退出阅读回到月读"
 
 msgid "Page Browser"
 msgstr "页面浏览"

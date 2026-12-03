@@ -80,7 +80,7 @@ return {
     "Bottom bar: fix missing bottom bar after screen rotation on Android",
     "Bottom bar: fix missing bottom bar when entering History/Collections from another fullscreen view",
     "Bottom bar: fix crash in History/Collections when handling tabs (add/move/sort/etc.)",
-    "Bottom bar: fix touch zone residue after removing the rightmost tab in History/Collections"
+    "Bottom bar: fix touch zone residue after removing the rightmost tab in History/Collections",
     "Bottom bar: improve bottom bar show/hide experience in ReaderUI",
     "Compatibility: Improved compatibility with SimpleUI Homescreen (see README or Plugin Info for setup details)",
     "Updates: fix occasional crash when checking for updates",
@@ -151,7 +151,7 @@ return {
     "Quick Actions: update built-in action pool (ink-away, Page Scrubber, Book, FanQie)",
     "Dispatcher: trim QuickUI's registered system actions",
     "Defaults: adjust default buttons and their order for the top panel, bottom bar and vertical bar",
-    "Reader menu: stop moving the "File manager" tab to the end, keep KOReader's native order",
+    "Reader menu: stop moving the 'File manager' tab to the end, keep KOReader's native order",
     "Icon Picker: fix Nerd Font glyph overflow on Kindle Scribe",
     "Book Switcher: change max history books to 10",
     "i18n: deduplicate zh_CN.po entries, add Russian translation",

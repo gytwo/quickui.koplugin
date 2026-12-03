@@ -1710,31 +1710,31 @@ function QA.registerAllActions()
     )
 
     QA.registerAction(
-        "book_qp_review_bind", _("Book - Bind Book Source"),
+        "book_qp_reviews_link", _("Book - Bind Reviews Source"),
         "nerd:E884", false, "reader",
         function(ctx)
             closeTouchMenu(ctx)
-            Dispatcher:execute({ book_qp_review_bind = true })
+            Dispatcher:execute({ book_qp_reviews_link = true })
         end,
         pluginAvailable("book")
     )
 
     QA.registerAction(
-        "book_qp_reviews_link_switch", _("Book - Fetch WeChat Reviews"),
-        "nerd:ED10", false, "reader",
+        "book_qp_ai_report", _("Book - Reading Report"),
+        "nerd:F401", false, "reader",
         function(ctx)
             closeTouchMenu(ctx)
-            Dispatcher:execute({ book_qp_reviews_link_switch = true })
+            Dispatcher:execute({ book_qp_ai_report = true })
         end,
         pluginAvailable("book")
     )
-    
+
     QA.registerAction(
-        "book_qp_fanqie_reviews_switch", _("Book - Fetch FanQie Reviews"),
-        "nerd:E002", false, "reader",
+        "book_qp_ai_ask", _("Book - Ask Book"),
+        "nerd:F420", false, "reader",
         function(ctx)
             closeTouchMenu(ctx)
-            Dispatcher:execute({ book_qp_fanqie_reviews_switch = true })
+            Dispatcher:execute({ book_qp_ai_ask = true })
         end,
         pluginAvailable("book")
     )

@@ -112,7 +112,7 @@
             "fontlist", "artgallery_show",
             "page_preview_grid_simple", "page_preview_grid",
             "inkaway_booknotes", "inkaway_annotate", "fingerink_bar",
-            "book_qp_review_bind", "book_qp_reviews_link_switch", "book_qp_fanqie_reviews_switch",
+            "book_qp_reviews_link", "book_qp_ai_report", "book_qp_ai_ask",
             "weread_fetch_underlines", "fanqie_fetchlocalreview", "fanqie_review_cache_manager",
             "toggle_reading_order", "reading_insights", "rssreader_open",
             "zlibrary_search", "fanqie_shelf_or_toc", "fanqie_search",
