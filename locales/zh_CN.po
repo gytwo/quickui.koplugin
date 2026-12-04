@@ -2001,7 +2001,7 @@ msgid "Book - Remote Management"
 msgstr "月读-远程管理"
 
 msgid "Book - Bind Reviews Source"
-msgstr "月读-关联段评"
+msgstr "月读-关联书源"
 
 msgid "Book - Ask Book"
 msgstr "月读-问书"
