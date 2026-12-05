@@ -2003,6 +2003,12 @@ msgstr "月读-远程管理"
 msgid "Book - Bind Reviews Source"
 msgstr "月读-关联书源"
 
+msgid "Book - Reload Chapter"
+msgstr "月读-重载章节"
+
+msgid "Book - Reader Settings"
+msgstr "月读-阅读设置"
+
 msgid "Book - Ask Book"
 msgstr "月读-问书"
 

@@ -78,11 +78,10 @@
         qa_bb_hide_in_pdf = true,
     
         -- What an upward swipe from the bottom edge of the screen opens.
-        -- Anything other than a known view means "keep KOReader's own menu", so
-        -- this is left nil: when it is nil the key is simply absent from a
-        -- saved preset, and applying a preset then leaves the current choice
-        -- alone -- which is what "not selected" should do.
-        qa_swipe_up_view = nil,
+        -- "grid" = page-preview grid, "grid_simple" = simple variant.
+        -- Setting it here makes it the default; applying a preset that has the
+        -- key still overrides it.
+        qa_swipe_up_view = "grid",
 
         -- Common Settings
         qa_common_enabled = true,
@@ -110,9 +109,9 @@
             "book_qp_remote", "bookshelf_toggle", "Sui-toggle",
             "book_close_to_desktop", "book_open_shelf", "book_close_desktop",
             "fontlist", "artgallery_show",
-            "page_preview_grid_simple", "page_preview_grid",
+            "page_preview_grid_simple",
             "inkaway_booknotes", "inkaway_annotate", "fingerink_bar",
-            "book_qp_reviews_link", "book_qp_ai_report", "book_qp_ai_ask",
+            "book_qp_reviews_link", "book_qp_reload_chapter", "book_qp_settings", "book_qp_ai_report", "book_qp_ai_ask",
             "weread_fetch_underlines", "fanqie_fetchlocalreview", "fanqie_review_cache_manager",
             "toggle_reading_order", "reading_insights", "rssreader_open",
             "zlibrary_search", "fanqie_shelf_or_toc", "fanqie_search",

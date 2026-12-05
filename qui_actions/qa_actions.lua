@@ -1720,6 +1720,26 @@ function QA.registerAllActions()
     )
 
     QA.registerAction(
+        "book_qp_reload_chapter", _("Book - Reload Chapter"),
+        "nerd:F021", false, "reader",
+        function(ctx)
+            closeTouchMenu(ctx)
+            Dispatcher:execute({ book_qp_reload_chapter = true })
+        end,
+        pluginAvailable("book")
+    )
+
+    QA.registerAction(
+        "book_qp_settings", _("Book - Reader Settings"),
+        "nerd:F462", false, "reader",
+        function(ctx)
+            closeTouchMenu(ctx)
+            Dispatcher:execute({ book_qp_settings = true })
+        end,
+        pluginAvailable("book")
+    )
+
+    QA.registerAction(
         "book_qp_ai_report", _("Book - Reading Report"),
         "nerd:F401", false, "reader",
         function(ctx)

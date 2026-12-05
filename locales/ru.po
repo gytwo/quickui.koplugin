@@ -1982,6 +1982,12 @@ msgstr "Book - удалённое управление"
 msgid "Book - Bind Reviews Source"
 msgstr "Book - привязать источник отзывов"
 
+msgid "Book - Reload Chapter"
+msgstr "Book - перезагрузить главу"
+
+msgid "Book - Reader Settings"
+msgstr "Book - настройки чтения"
+
 msgid "Book - Ask Book"
 msgstr "Book - спросить о книге"
 
