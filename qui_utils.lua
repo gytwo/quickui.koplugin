@@ -110,7 +110,7 @@
             "book_close_to_desktop", "book_open_shelf", "book_close_desktop",
             "fontlist", "artgallery_show",
             "page_preview_grid_simple",
-            "inkaway_booknotes", "inkaway_annotate", "fingerink_bar",
+            "inkaway_booknotes", "inkaway_annotate", "inkaway_launcher", "inkaway_cards", "inkaway_board", "fingerink_bar",
             "book_qp_reviews_link", "book_qp_reload_chapter", "book_qp_settings", "book_qp_typeset", "book_qp_ai_report", "book_qp_ai_ask",
             "weread_fetch_underlines", "fanqie_fetchlocalreview", "fanqie_review_cache_manager",
             "toggle_reading_order", "reading_insights", "rssreader_open",

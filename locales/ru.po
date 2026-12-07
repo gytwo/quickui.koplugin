@@ -1571,6 +1571,24 @@ msgstr "InkAway - аннотировать"
 msgid "InkAway-BookNotes"
 msgstr "InkAway - заметки к книге"
 
+msgid "InkAway-Open"
+msgstr "InkAway - открыть"
+
+msgid "InkAway-Launcher"
+msgstr "InkAway - быстрое меню"
+
+msgid "InkAway-Capture"
+msgstr "InkAway - снимок области экрана"
+
+msgid "InkAway-Cards"
+msgstr "InkAway - карточки"
+
+msgid "InkAway-Board"
+msgstr "InkAway - доска книги"
+
+msgid "InkAway-BookNotesSplit"
+msgstr "InkAway - заметки рядом с книгой"
+
 msgid "SideToc"
 msgstr "Боковое оглавление"
 

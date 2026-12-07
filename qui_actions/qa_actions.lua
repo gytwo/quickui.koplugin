@@ -2094,10 +2094,71 @@ function QA.registerAllActions()
     -- Book notes (reader -> book notes; elsewhere -> open canvas)
     QA.registerAction(
         "inkaway_booknotes", _("InkAway-BookNotes"),
-        "nerd:EF2C", false, "common",
+        "nerd:ED4E", false, "common",
         function(ctx)
             closeTouchMenu(ctx)
             UIManager:broadcastEvent(Event:new("InkAwayBookNotes"))
+        end,
+        pluginAvailable("ink-away")
+    )
+
+    QA.registerAction(
+        "inkaway_launcher", _("InkAway-Launcher"),
+        "nerd:EA26", false, "common",
+        function(ctx)
+            closeTouchMenu(ctx)
+            UIManager:broadcastEvent(Event:new("InkAwayLauncher"))
+        end,
+        pluginAvailable("ink-away")
+    )
+
+    QA.registerAction(
+        "inkaway_cards", _("InkAway-Cards"),
+        "nerd:ED39", false, "common",
+        function(ctx)
+            closeTouchMenu(ctx)
+            UIManager:broadcastEvent(Event:new("InkAwayCards"))
+        end,
+        pluginAvailable("ink-away")
+    )
+
+    QA.registerAction(
+        "inkaway_board", _("InkAway-Board"),
+        "nerd:E84D", false, "reader",
+        function(ctx)
+            closeTouchMenu(ctx)
+            UIManager:broadcastEvent(Event:new("InkAwayBoard"))
+        end,
+        pluginAvailable("ink-away")
+    )
+
+    -- Open Ink Away itself
+    QA.registerAction(
+        "inkaway_open", _("InkAway-Open"),
+        "nerd:EF2C", false, "common",
+        function(ctx)
+            closeTouchMenu(ctx)
+            UIManager:broadcastEvent(Event:new("InkAwayOpen"))
+        end,
+        pluginAvailable("ink-away")
+    )
+
+    QA.registerAction(
+        "inkaway_capture", _("InkAway-Capture"),
+        "nerd:E992", false, "reader",
+        function(ctx)
+            closeTouchMenu(ctx)
+            UIManager:broadcastEvent(Event:new("InkAwayCapture"))
+        end,
+        pluginAvailable("ink-away")
+    )
+
+    QA.registerAction(
+        "inkaway_booknotes_split", _("InkAway-BookNotesSplit"),
+        "nerd:EDFC", false, "reader",
+        function(ctx)
+            closeTouchMenu(ctx)
+            UIManager:broadcastEvent(Event:new("InkAwayBookNotesSplit"))
         end,
         pluginAvailable("ink-away")
     )

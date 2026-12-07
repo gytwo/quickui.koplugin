@@ -1568,6 +1568,24 @@ msgstr "InkAway-批注本书"
 msgid "InkAway-BookNotes"
 msgstr "InkAway-本书笔记"
 
+msgid "InkAway-Open"
+msgstr "InkAway-打开"
+
+msgid "InkAway-Launcher"
+msgstr "InkAway-快捷菜单"
+
+msgid "InkAway-Capture"
+msgstr "InkAway-截取屏幕区域"
+
+msgid "InkAway-Cards"
+msgstr "InkAway-抽认卡"
+
+msgid "InkAway-Board"
+msgstr "InkAway-本书看板"
+
+msgid "InkAway-BookNotesSplit"
+msgstr "InkAway-书旁显示笔记"
+
 msgid "SideToc"
 msgstr "侧边目录"
 
