@@ -1991,32 +1991,44 @@ msgstr "Page Scrubber-网格"
 msgid "Page Scrubber: Study"
 msgstr "Page Scrubber-学习"
 
-msgid "Book - Open Shelf"
+msgid "Book-Open Shelf"
 msgstr "月读-打开月读"
 
-msgid "Book - Close Desktop"
+msgid "Book-Close Desktop"
 msgstr "月读-关闭桌面"
 
-msgid "Book - Remote Management"
+msgid "Book-Remote Management"
 msgstr "月读-远程管理"
 
-msgid "Book - Bind Reviews Source"
+msgid "Book-Bind Reviews Source"
 msgstr "月读-关联书源"
 
-msgid "Book - Reload Chapter"
+msgid "Book-Reload Chapter"
 msgstr "月读-重载章节"
 
-msgid "Book - Reader Settings"
+msgid "Book-Reader Settings"
 msgstr "月读-阅读设置"
 
-msgid "Book - Ask Book"
+msgid "Book-Ask Book"
 msgstr "月读-问书"
 
-msgid "Book - Reading Report"
+msgid "Book-Reading Report"
 msgstr "月读-读书报告"
 
-msgid "Book - Close to Desktop"
+msgid "Book-Close to Desktop"
 msgstr "月读-退出阅读回到月读"
+
+msgid "Book-Typeset"
+msgstr "月读-排版"
+
+msgid "Book-Bilingual"
+msgstr "月读-翻译"
+
+msgid "Book-Text Underline"
+msgstr "月读-正文横线"
+
+msgid "Book-Cache"
+msgstr "月读-缓存"
 
 msgid "Page Browser"
 msgstr "页面浏览"

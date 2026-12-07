@@ -1970,32 +1970,44 @@ msgstr "Просмотр страниц - сетка"
 msgid "Page Scrubber: Study"
 msgstr "Просмотр страниц - обучение"
 
-msgid "Book - Open Shelf"
-msgstr "Book - открыть полку"
+msgid "Book-Open Shelf"
+msgstr "Book-открыть полку"
 
-msgid "Book - Close Desktop"
-msgstr "Book - закрыть рабочий стол"
+msgid "Book-Close Desktop"
+msgstr "Book-закрыть рабочий стол"
 
-msgid "Book - Remote Management"
-msgstr "Book - удалённое управление"
+msgid "Book-Remote Management"
+msgstr "Book-удалённое управление"
 
-msgid "Book - Bind Reviews Source"
-msgstr "Book - привязать источник отзывов"
+msgid "Book-Bind Reviews Source"
+msgstr "Book-привязать источник отзывов"
 
-msgid "Book - Reload Chapter"
-msgstr "Book - перезагрузить главу"
+msgid "Book-Reload Chapter"
+msgstr "Book-перезагрузить главу"
 
-msgid "Book - Reader Settings"
-msgstr "Book - настройки чтения"
+msgid "Book-Reader Settings"
+msgstr "Book-настройки чтения"
 
-msgid "Book - Ask Book"
-msgstr "Book - спросить о книге"
+msgid "Book-Ask Book"
+msgstr "Book-спросить о книге"
 
-msgid "Book - Reading Report"
-msgstr "Book - отчёт о чтении"
+msgid "Book-Reading Report"
+msgstr "Book-отчёт о чтении"
 
-msgid "Book - Close to Desktop"
-msgstr "Book - выйти к рабочему столу"
+msgid "Book-Close to Desktop"
+msgstr "Book-выйти к рабочему столу"
+
+msgid "Book-Typeset"
+msgstr "Book-вёрстка"
+
+msgid "Book-Bilingual"
+msgstr "Book-перевод"
+
+msgid "Book-Text Underline"
+msgstr "Book-подчёркивание текста"
+
+msgid "Book-Cache"
+msgstr "Book-кэш"
 
 msgid "Page Preview: Grid"
 msgstr "Просмотр страниц: сетка"

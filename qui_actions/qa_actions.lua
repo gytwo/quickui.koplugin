@@ -1680,7 +1680,7 @@ function QA.registerAllActions()
     -- 月读 (book.koplugin)
     -- ============================================================
     QA.registerAction(
-        "book_open_shelf", _("Book - Open Shelf"),
+        "book_open_shelf", _("Book-Open Shelf"),
         "nerd:F46D", false, "filemanager",
         function(ctx)
             closeTouchMenu(ctx)
@@ -1690,7 +1690,7 @@ function QA.registerAllActions()
     )
 
     QA.registerAction(
-        "book_close_desktop", _("Book - Close Desktop"),
+        "book_close_desktop", _("Book-Close Desktop"),
         "nerd:E855", false, "filemanager",
         function(ctx)
             closeTouchMenu(ctx)
@@ -1700,7 +1700,7 @@ function QA.registerAllActions()
     )
 
     QA.registerAction(
-        "book_qp_remote", _("Book - Remote Management"),
+        "book_qp_remote", _("Book-Remote Management"),
         "nerd:E71E", false, "common",
         function(ctx)
             closeTouchMenu(ctx)
@@ -1710,7 +1710,7 @@ function QA.registerAllActions()
     )
 
     QA.registerAction(
-        "book_qp_reviews_link", _("Book - Bind Reviews Source"),
+        "book_qp_reviews_link", _("Book-Bind Reviews Source"),
         "nerd:E884", false, "reader",
         function(ctx)
             closeTouchMenu(ctx)
@@ -1720,7 +1720,7 @@ function QA.registerAllActions()
     )
 
     QA.registerAction(
-        "book_qp_reload_chapter", _("Book - Reload Chapter"),
+        "book_qp_reload_chapter", _("Book-Reload Chapter"),
         "nerd:F021", false, "reader",
         function(ctx)
             closeTouchMenu(ctx)
@@ -1730,7 +1730,7 @@ function QA.registerAllActions()
     )
 
     QA.registerAction(
-        "book_qp_settings", _("Book - Reader Settings"),
+        "book_qp_settings", _("Book-Reader Settings"),
         "nerd:F462", false, "reader",
         function(ctx)
             closeTouchMenu(ctx)
@@ -1740,7 +1740,7 @@ function QA.registerAllActions()
     )
 
     QA.registerAction(
-        "book_qp_ai_report", _("Book - Reading Report"),
+        "book_qp_ai_report", _("Book-Reading Report"),
         "nerd:F401", false, "reader",
         function(ctx)
             closeTouchMenu(ctx)
@@ -1750,7 +1750,7 @@ function QA.registerAllActions()
     )
 
     QA.registerAction(
-        "book_qp_ai_ask", _("Book - Ask Book"),
+        "book_qp_ai_ask", _("Book-Ask Book"),
         "nerd:F420", false, "reader",
         function(ctx)
             closeTouchMenu(ctx)
@@ -1760,7 +1760,47 @@ function QA.registerAllActions()
     )
 
     QA.registerAction(
-        "book_close_to_desktop", _("Book - Close to Desktop"),
+        "book_qp_typeset", _("Book-Typeset"),
+        "nerd:E979", false, "reader",
+        function(ctx)
+            closeTouchMenu(ctx)
+            Dispatcher:execute({ book_qp_typeset = true })
+        end,
+        pluginAvailable("book")
+    )
+
+    QA.registerAction(
+        "book_qp_bilingual", _("Book-Bilingual"),
+        "nerd:E9BE", false, "reader",
+        function(ctx)
+            closeTouchMenu(ctx)
+            Dispatcher:execute({ book_qp_bilingual = true })
+        end,
+        pluginAvailable("book")
+    )
+
+    QA.registerAction(
+        "book_qp_underline", _("Book-Text Underline"),
+        "nerd:E986", false, "reader",
+        function(ctx)
+            closeTouchMenu(ctx)
+            Dispatcher:execute({ book_qp_underline = true })
+        end,
+        pluginAvailable("book")
+    )
+
+    QA.registerAction(
+        "book_qp_cache", _("Book-Cache"),
+        "nerd:E8D9", false, "reader",
+        function(ctx)
+            closeTouchMenu(ctx)
+            Dispatcher:execute({ book_qp_cache = true })
+        end,
+        pluginAvailable("book")
+    )
+
+    QA.registerAction(
+        "book_close_to_desktop", _("Book-Close to Desktop"),
         "nerd:E855", false, "reader",
         function(ctx)
             closeTouchMenu(ctx)
@@ -2353,7 +2393,6 @@ function QA.registerAllActions()
         )
     end
 end
-
 -- ============================================================
 -- Initialization
 -- ============================================================
