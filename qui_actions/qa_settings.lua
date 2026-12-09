@@ -1034,7 +1034,10 @@ function QA.buildRootMenuItems()
             local function current()
                 local v = Utils.get("qa_swipe_up_view", nil)
                 if v == "grid" or v == "grid_simple" then return v end
-                return nil
+                -- "native" 表示不拦截，走 KOReader 原生的上滑（打开排版菜单）。
+                -- 不能用 nil —— Utils.set(key, nil) 会把键删掉，
+                -- 而 loadConfig 又会用 DEFAULT_SETTINGS 里的值把它填回来。
+                return "native"
             end
             local function pick(value)
                 return function(touchmenu_instance)
@@ -1044,10 +1047,11 @@ function QA.buildRootMenuItems()
             end
             return {
                 {
+                    -- 「关闭上滑」= 不拦截，交回 KOReader 自己处理（打开排版菜单）。
                     text = _("Disable bottom swipe"),
                     radio = true,
-                    checked_func = function() return current() == nil end,
-                    callback = pick(nil),
+                    checked_func = function() return current() == "native" end,
+                    callback = pick("native"),
                 },
                 {
                     text = _("Bottom swipe opens Simple Grid"),

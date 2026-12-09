@@ -908,12 +908,17 @@ function QA.buildPanel(touch_menu)
     do
         local RUI = require("apps/reader/readerui")
         local reader = RUI and RUI.instance
-        local is_cre = Utils.isReflowable(reader and reader.document)
-        local is_pdf = Utils.isFixedLayout(reader and reader.document)
+        local is_reflow = Utils.isReflowable(reader and reader.document)
+        -- 面板上能出的滑块就这两类：crengine 的，和 kopt 的（PDF / DjVu）。
+        -- 图片（picdocument）没有 configurable，kopt 那套滑块一个都用不了。
+        local has_kopt = Utils.hasKoptConfig(reader and reader.document)
 
-        if is_cre or is_pdf then
+        if is_reflow or has_kopt then
             for __, opts in ipairs(reader_sliders.getSliders(reader)) do
-                if Utils.getBool(opts.enabled_key) and (not opts.should_show or opts.should_show()) then
+                -- 面板上只放滑块。带 type 的是「样式微调」「排版」页里的
+                -- choice / toggle 行，它们只能在滑块弹窗里用。
+                if Utils.getBool(opts.enabled_key) and not opts.type
+                        and (not opts.should_show or opts.should_show()) then
                     local row, slider, apply = reader_sliders.buildSliderRow(
                         opts, inner_w, medium_size, touch_menu.show_parent, nil, true)
 

@@ -498,6 +498,13 @@ function PagePreview:_layout()
             w = close_sz,
             h = close_sz,
         }
+        -- 「打开原生排版菜单」按钮，放在 ✕ 左边。
+        self._gs_menu_dimen = Geom:new{
+            x = self._gs_close_dimen.x - close_sz - S(2),
+            y = self._gs_close_dimen.y,
+            w = close_sz,
+            h = close_sz,
+        }
         -- Bookmark toggle, mirroring the close button on the opposite corner.
         self._gs_bm_dimen = Geom:new{
             x = panel_x + S(6),
@@ -621,7 +628,24 @@ function PagePreview:_layout()
             w = btn_d,
             h = btn_d,
         }
+        -- 左边再加一个「打开原生排版菜单」按钮，画 ≡。关闭 ✕ 保持最右。
+        self._grid_menu_btn = Geom:new{
+            x = self._grid_close_btn.x - btn_d - S(4),
+            y = self._grid_close_btn.y,
+            w = btn_d,
+            h = btn_d,
+        }
         local pad = S(10)
+        local mdim = Geom:new{
+            x = self._grid_menu_btn.x - pad,
+            y = self._grid_menu_btn.y - pad,
+            w = btn_d + pad * 2,
+            h = btn_d + pad * 2,
+        }
+        if mdim.y < 0 then mdim.h = mdim.h + mdim.y; mdim.y = 0 end
+        if mdim.x < 0 then mdim.w = mdim.w + mdim.x; mdim.x = 0 end
+        self._grid_menu_dimen = mdim
+
         local dim = Geom:new{
             x = self._grid_close_btn.x - pad,
             y = self._grid_close_btn.y - pad,
@@ -1345,6 +1369,28 @@ function PagePreview:_paintGrid(bb)
     local tsz = self._tw_title:getSize()
     self._tw_title:paintTo(bb, S(16), math.floor((self._grid_top - tsz.h) / 2))
 
+    -- 菜单按钮：≡ 字形，点了关掉预览并打开 KOReader 原生的排版菜单。
+    local mbtn = self._grid_menu_btn
+    if mbtn then
+        local mr = math.floor(mbtn.w / 2)
+        local mcx = mbtn.x + mr
+        local mcy = mbtn.y + mr
+        local mglyph = math.min(math.max(12, mr), 30)
+        if not self._tw_grid_menu then
+            self._tw_grid_menu = TextWidget:new{
+                text = "≡",
+                face = Font:getFace("cfont", mglyph),
+                fgcolor = Blitbuffer.COLOR_BLACK,
+            }
+        else
+            self._tw_grid_menu.face = Font:getFace("cfont", mglyph)
+        end
+        local msz = self._tw_grid_menu:getSize()
+        self._tw_grid_menu:paintTo(bb,
+            mcx - math.floor(msz.w / 2),
+            mcy - math.floor(msz.h / 2))
+    end
+
     -- Close button: a plain ✕ glyph, same as the icon picker uses. No
     -- background is painted; the touch target is invisible.
     local btn = self._grid_close_btn
@@ -1679,6 +1725,22 @@ function PagePreview:_paintSimple(bb)
             fgcolor = Blitbuffer.COLOR_BLACK,
         }
     end
+    -- 菜单按钮 ≡（✕ 左边）：点了关掉预览并打开 KOReader 原生排版菜单。
+    local md = self._gs_menu_dimen
+    if md then
+        if not self._tw_gs_menu then
+            self._tw_gs_menu = TextWidget:new{
+                text = "≡",
+                face = Font:getFace("cfont", math.min(S(20), 30)),
+                fgcolor = Blitbuffer.COLOR_BLACK,
+            }
+        end
+        local msz = self._tw_gs_menu:getSize()
+        self._tw_gs_menu:paintTo(bb,
+            md.x + math.floor((md.w - msz.w) / 2),
+            md.y + math.floor((md.h - msz.h) / 2))
+    end
+
     local cd = self._gs_close_dimen
     local xsz = self._tw_close:getSize()
     self._tw_close:paintTo(bb,
@@ -2088,7 +2150,12 @@ function PagePreview:onTap(_, ges)
                 and py >= rect.y and py < rect.y + rect.h
         end
 
-        if hits(self._gs_close_dimen) then
+        if self._gs_menu_dimen and hits(self._gs_menu_dimen) then
+        self:_openNativeConfigMenu()
+        return true
+    end
+
+    if hits(self._gs_close_dimen) then
             if self._input_ready then
                 self:_close()
             end
@@ -2158,6 +2225,11 @@ function PagePreview:onTap(_, ges)
     -- grid: tap a side tile to jump, tap the center to confirm that page.
     -- The ✕ in the title strip closes without changing the page, so there is
     -- always a way out (including from the very first and last page).
+    if self._grid_menu_dimen and pos:intersectWith(self._grid_menu_dimen) then
+        self:_openNativeConfigMenu()
+        return true
+    end
+
     if self._grid_close_dimen and pos:intersectWith(self._grid_close_dimen) then
         self:_close()
         return true
@@ -2345,6 +2417,24 @@ function PagePreview:_switchViewMode()
         if not ok then
             logger.warn("QuickUI PagePreview: view switch failed: " .. tostring(err))
         end
+    end)
+end
+
+--- 关掉预览并打开 KOReader 原生的排版菜单（等价于原生上滑）。
+function PagePreview:_openNativeConfigMenu()
+    local ui = self.ui
+    if not ui then return end
+    self:_close()
+    -- 等预览先退场，再开菜单，避免两个对话框叠在一起。
+    UIManager:nextTick(function()
+        -- 不同 KOReader 版本上这个方法的位置/签名可能有差异，
+        -- 失败了也只是没打开菜单，不该把 reader 带崩。
+        pcall(function()
+            local cfg = ui.config
+            if cfg and type(cfg.onShowConfigMenu) == "function" then
+                cfg:onShowConfigMenu()
+            end
+        end)
     end)
 end
 

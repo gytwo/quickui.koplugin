@@ -15,7 +15,7 @@ QuickUI is a comprehensive KOReader enhancement plugin that integrates **five co
 
 | Feature | Description |
 | :--- | :--- |
-| ⚡ **Quick Actions** | Customizable action center: panel, bottom bar, vertical bar, custom actions, icon picker, UI font switcher, and more |
+| ⚡ **Quick Actions** | Customizable action center: panel, bottom bar, vertical bar, custom actions, icon picker, UI font switcher, reader sliders, page preview, and more |
 | 🎨 **Cover Visual Enhancements** | Placeholder covers, badges, rounded corners, unified aspect ratio, folder previews |
 | 🔍 **Cloze Mode** | Annotation masking for review and self-testing (highlights, underlines, strikeouts) |
 | 📐 **Header & Footer** | Display time, page numbers, progress, chapter info, battery status at top/bottom of reading screen |
@@ -71,7 +71,7 @@ A customizable action panel integrated into the top menu bar:
 | **Button Size** | 60% ~ 150% (step 5%) |
 | **Label Size** | 50% ~ 200% (step 10%) |
 | **Show Labels** | Toggle |
-| **Sliders** | Frontlight intensity / Color temperature (with value display) |
+| **Sliders** | Frontlight intensity / Color temperature — same style as the reader sliders: tap the value to edit, tap the label to toggle, long-press to restore |
 | **Long Press** | Edit button / Open settings |
 
 <table>
@@ -121,10 +121,10 @@ A customizable action panel integrated into the top menu bar:
 | `qa_vb_toggle` | Toggle Vertical Bar | Common | — | Show/hide the vertical bar |
 | `qa_vb_settings` | Vertical Bar Settings | Common | — | Open vertical bar settings |
 | `qa_add_vb_button` | Add Vertical Bar Button | Common | — | Add a button to the vertical bar |
-| `reader_sliders` | Reader Sliders | Reader | — | Open the full typesetting-slider popup (includes Sliders, collapsible Style Tweaks, Profiles, and Document settings sections) |
-| `QuickUI_EditMetadata` | Edit Metadata | Filemanager | — | Edit the selected book's metadata |
+| `reader_sliders` | Reader Sliders | Reader | — | Open the typesetting-slider popup (tabbed: Sliders / Style Tweaks / Reading Background for reflowable books; Zoom / Reflow / View for PDF-class, plus Profiles and Document settings) |
+| `edit_metadata` | Edit Metadata | Filemanager | — | Edit the selected book's metadata |
 | `toggle_reading_order` | Toggle Reading Order | Reader | — | Toggle LTR/RTL page turn direction |
-| `page_scrubber` | Page Scrubber | Reader | `page_scrubber` | Open the Simple Grid view of the Page Scrubber plugin |
+| `page_scrubber_study` | Page Scrubber: Study | Reader | `page_scrubber` | Open Page Scrubber's study view |
 | `Sui-author` | Sui-author | Filemanager | `simpleui` | Browse by author (SimpleUI library browse) |
 | `Sui-series` | Sui-series | Filemanager | `simpleui` | Browse by series (SimpleUI library browse) |
 | `Sui-tags` | Sui-tags | Filemanager | `simpleui` | Browse by tags (SimpleUI library browse) |
@@ -147,6 +147,32 @@ A customizable action panel integrated into the top menu bar:
 | `toggle_side_toc` | SideToc | Reader | `sidetoc` | Toggle side TOC |
 | `koassistant_quick_actions` | KOA-quickactions | Reader | `koassistant` | Open KOAssistant quick actions |
 | `koassistant_ai_settings` | KOA-quicksettings | Common | `koassistant` | Open KOAssistant AI settings |
+| `page_preview_grid` | Page Preview: Grid | Reader | — | Open the page-thumbnail grid |
+| `page_preview_grid_simple` | Page Preview: Simple Grid | Reader | — | Open the single-page preview |
+| `book_open_shelf` | Book-Open Shelf | Filemanager | `book` | Open the Moon (月读) bookshelf |
+| `book_close_desktop` | Book-Close Desktop | Common | `book` | Close the Moon desktop |
+| `book_qp_remote` | Book-QP Remote | Reader | `book` | Moon quick panel: remote |
+| `book_qp_reviews_link` | Book-QP Reviews Link | Reader | `book` | Moon quick panel: reviews link |
+| `book_qp_reload_chapter` | Book-QP Reload Chapter | Reader | `book` | Moon quick panel: reload chapter |
+| `book_qp_settings` | Book-QP Settings | Reader | `book` | Moon quick panel: settings |
+| `book_qp_ai_report` | Book-QP AI Report | Reader | `book` | Moon quick panel: AI report |
+| `book_qp_ai_ask` | Book-QP AI Ask | Reader | `book` | Moon quick panel: ask AI |
+| `book_qp_typeset` | Book-QP Typeset | Reader | `book` | Moon quick panel: typesetting |
+| `book_qp_bilingual` | Book-QP Bilingual | Reader | `book` | Moon quick panel: bilingual text |
+| `book_qp_underline` | Book-QP Underline | Reader | `book` | Moon quick panel: underline |
+| `book_qp_cache` | Book-QP Cache | Reader | `book` | Moon quick panel: cache |
+| `book_close_to_desktop` | Book-Close To Desktop | Common | `book` | Close the book and return to Moon desktop |
+| `inkaway_library` | InkAway-Library | Common | `ink_away` | Open Ink Away library |
+| `inkaway_annotate` | InkAway-Annotate | Reader | `ink_away` | Annotate with Ink Away |
+| `inkaway_booknotes` | InkAway-BookNotes | Reader | `ink_away` | Open Ink Away book notes |
+| `inkaway_launcher` | InkAway-Launcher | Common | `ink_away` | Open Ink Away launcher |
+| `inkaway_cards` | InkAway-Cards | Common | `ink_away` | Open Ink Away cards |
+| `inkaway_board` | InkAway-Board | Common | `ink_away` | Open Ink Away board |
+| `inkaway_open` | InkAway-Open | Common | `ink_away` | Open Ink Away |
+| `inkaway_capture` | InkAway-Capture | Reader | `ink_away` | Capture selection into Ink Away |
+| `inkaway_booknotes_split` | InkAway-BookNotes Split | Reader | `ink_away` | Split view with Ink Away book notes |
+| `fanqie_review_cache_manager` | FanQie-ReviewCache | Reader | `fanqie` | Manage cached FanQie reviews |
+| `menu_search` | Menu Search | Common | — | Search the current menu |
 
 <table>
   <tr>
@@ -228,7 +254,7 @@ A customizable navigation bar at the bottom of the screen:
 
 #### 📌 1.4 Reader Sliders
 
-> Typesetting sliders for the reader.
+> Typesetting controls for the reader, organised as tabs.
 
 <table>
   <tr>
@@ -249,36 +275,80 @@ A customizable navigation bar at the bottom of the screen:
 
 - **Drag slider**: adjust value
 - **Tap −/+ buttons**: step adjustment
-- **Tap value**: open SpinWidget for fine-tuning, can set as default
-- **Long-press label**: reset to default
-- **Long-press slider**: open the full slider list popup
+- **Tap the value on the right**: open SpinWidget for fine-tuning
+- **Long-press the label**: reset to default (when a default exists)
+- **Long-press slider**: open the full slider popup
+- **Swipe left / right**: cycle through tabs, wrapping at both ends
 
-**Sliders**:
+**Tabs** — which tabs appear depends on the document type, so there are never more than four:
 
-| Slider | Description | Applies to |
-| :--- | :--- | :--- |
-| **Font size** | Body text size (12-90) | Reflowable (EPUB / FB2 / TXT) |
-| **Line spacing** | Line spacing percentage (50-200%) | Reflowable |
-| **Contrast** | Font gamma (10-56) | Reflowable / PDF |
-| **Left/right margins** | Horizontal page margins (0-140) | Reflowable |
-| **Top margin** | Top page margin (0-140) | Reflowable |
-| **Bottom margin** | Bottom page margin (0-140) | Reflowable |
-| **PDF contrast** | PDF rendering contrast (0.8-50) | PDF / DJVU |
-| **PDF zoom** | Zoom factor, overlap, rows/columns | PDF / DJVU |
-| **First-line indent** | Paragraph first-line indent mode | Reflowable |
-| **Paragraph spacing** | Spacing between paragraphs | Reflowable |
-| **CJK tailoring** | CJK typesetting optimization | Reflowable |
-
-**Style Tweaks** (collapsible):
-
-| Item | Description |
+| Document | Tabs |
 | :--- | :--- |
-| **Enable style tweaks** | Master switch for all style tweaks |
-| **CJK tailoring** | Tailor widths and text-indent for CJK |
-| **First-line indent** | Paragraph first-line indentation mode |
-| **Paragraph spacing** | Spacing between paragraphs |
+| Reflowable (EPUB / FB2 / TXT / HTML) | Sliders · Style Tweaks · Reading Background |
+| PDF-class (PDF / XPS / CBZ / DjVu) | Zoom · Reflow · View |
 
-The section is collapsed by default. Tap the `▶ / ▼` header to expand or collapse.
+**Sliders tab** (reflowable only):
+
+| Slider | Description | Range |
+| :--- | :--- | :--- |
+| **Font size** | Body text size | 12-90 |
+| **Line spacing** | Line spacing percentage | 50-200% |
+| **Contrast** | Font gamma | 10-56 |
+| **Left/right margins** | Horizontal page margins | 0-140 |
+| **Top margin** | Top page margin | 0-140 |
+| **Bottom margin** | Bottom page margin | 0-140 |
+
+**Style Tweaks tab** has three sub-tabs of its own (the sub-tabs are part of the swipe cycle too):
+
+| Sub-tab | Contents |
+| :--- | :--- |
+| **Native** | Enable-style-tweaks master switch, CJK tailoring, first-line indent, paragraph spacing |
+| **Image** | Image scaling (auto-fit block / inline images, shrink oversized ones), maximum zoom factor, and the two native image tweaks (full-width, vertical centring) |
+| **Table** | Table indentation removal, plus the seven native table tweaks |
+
+Image scaling has a global default plus a per-book override: **tap = this book only**, **long-press = save as the default for all books**.
+
+**Reading Background tab** (reflowable only): master switch, background image, transparency.
+
+**Zoom tab** (PDF-class only) — appears when reflow is off, mirroring KOReader's own conditions:
+
+| Item | Notes |
+| :--- | :--- |
+| **Contrast** | 0.8-50 |
+| **Horizontal / vertical overlap** | Only when zooming to columns, rows or manual |
+| **Rows / Columns** | Only when zooming to rows or columns |
+| **Zoom factor** | Only in manual zoom |
+| **Zoom to** | page / content / columns / rows / manual |
+| **Fit** | Only for page / content |
+| **Direction** | Page-turn order; only for columns, rows or manual |
+| **Page crop** | none / auto / semi-auto / manual |
+| **Margin** | Applied after crop and zoom |
+
+**Reflow tab** (PDF-class only) — the reflow switch is always shown; everything else needs reflow on:
+
+| Item | Notes |
+| :--- | :--- |
+| **Reflow** | Master switch for reflowing the PDF |
+| **Font size** | 0.2-2.0 |
+| **Line spacing** | small / medium / large |
+| **Alignment** | auto / left / centre / right / justify |
+| **Word gap** | small / auto / large |
+| **Render quality** | low / default / high |
+| **Document columns** | 1 / 2 / 3 |
+
+**View tab** (PDF-class only):
+
+| Item | Notes |
+| :--- | :--- |
+| **Rotation** | Global screen orientation |
+| **View mode** | page / continuous |
+| **Page gap** | Only in continuous view |
+| **Dewatermark** | Only when the white threshold is untouched |
+| **Background cleanup** | PDF only |
+| **Dithering** | Hardware or software, whichever the device supports |
+| **Invert document** | Only in night mode |
+
+> Reflow and zoom are mutually exclusive — KOReader only enables one set at a time, and the panel follows the same rules. Items that would be greyed out natively are simply hidden here.
 
 **Profiles**:
 
@@ -296,6 +366,18 @@ Profiles are KOReader's native profiles — the same ones found in **Menu → Pr
 | :--- | :--- |
 | **Reset to default** | Reset the current document's settings to their default values. Reading position, highlights, and bookmarks are kept. The document will be reloaded. |
 | **Save as default** | Save the current document's settings as global defaults for all future documents. |
+
+#### 📌 1.4.1 Bottom Swipe
+
+Swiping up from the bottom edge of the reading screen can open a page browser instead of KOReader's own style menu. Configure it under **QA Settings → Page Browser**:
+
+| Option | Result |
+| :--- | :--- |
+| **Disable bottom swipe** | Leaves the gesture alone — KOReader's native style menu opens |
+| **Bottom swipe opens Simple Grid** | Opens the single-page preview |
+| **Bottom swipe opens Grid** | Opens the page-thumbnail grid |
+
+Both views have a `≡` button in the title bar next to `✕`: it closes the preview and opens the native style menu.
 
 #### 📌 1.5 Custom Actions
 
@@ -474,12 +556,12 @@ This metadata is KOReader-only and does not travel with the file to other reader
 - If one book is checked, opens it directly; if multiple are checked, shows a picker; if none, prompts to select a book first
 
 **Option 3: Dispatcher action**
-- Action name: `QuickUI_EditMetadata`
+- Action name: `edit_metadata`
 - Bind it to a gesture in **Gestures**, or to a shortcut in **Dispatcher**
 - It edits the currently selected book in the file manager
 
 **Option 4: Quick panel / vertical bar**
-- Add `QuickUI_EditMetadata` ("Edit Metadata") from the action pool
+- Add `edit_metadata` ("Edit Metadata") from the action pool
 - Tapping it edits the currently selected book
 
 > ⚠️ **A book currently open in the reader cannot have its metadata edited.** Close it first.
@@ -558,7 +640,7 @@ If you prefer a lighter, single-function experience, you can use these standalon
 | Vertical Bar Settings | `QuickUI_VerticalBarSettings` | General |
 | Add Vertical Bar Button | `QuickUI_AddVerticalBarButton` | General |
 | Reader Sliders | `QuickUI_ReaderSliders` | Reader |
-| Edit Metadata | `QuickUI_EditMetadata` | Filemanager |
+| Edit Metadata | `edit_metadata` | Filemanager |
 
 ---
 

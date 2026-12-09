@@ -2135,3 +2135,9 @@ msgstr "图片全屏宽显示"
 
 msgid "Vertically center-align images relative to text"
 msgstr "图片相对文本垂直居中对齐"
+
+msgid "Embedded style"
+msgstr "内嵌样式"
+
+msgid "Continuous view"
+msgstr "连续视图"

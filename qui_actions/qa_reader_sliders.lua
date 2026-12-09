@@ -57,6 +57,7 @@ local VerticalSpan    = require("ui/widget/verticalspan")
 local lfs             = require("libs/libkoreader-lfs")
 local logger          = require("logger")
 local _               = require("gettext")
+local C_              = _.pgettext
 local Utils = require("qui_utils")
 
 local M = {}
@@ -952,8 +953,9 @@ end
 function M.getSliders(reader)
     if not reader or not reader.document then return {} end
 
-    local is_cre = Utils.isReflowable(reader.document)
-    local is_pdf = Utils.isFixedLayout(reader.document)
+    local is_reflow = Utils.isReflowable(reader.document)
+    -- kopt_* 那套排版设置只对有 kopt 引擎的文档有效（PDF / DjVu），图片没有。
+    local has_kopt = Utils.hasKoptConfig(reader.document)
     local configurable = reader.document.configurable
     local G_defaults = rawget(_G, "G_defaults")
 
@@ -971,7 +973,7 @@ function M.getSliders(reader)
 
     local out = {}
 
-    if is_cre then
+    if is_reflow then
         out[#out + 1] = {
             key = "font_size",
             label = _("Font Size"),
@@ -1156,7 +1158,7 @@ function M.getSliders(reader)
 
         -- 表格不缩进：QuickUI 自己的，不受「启用样式微调」总开关限制，
         -- 所以放在下面那个 if 外面。排在原生表格 tweak 之前（二级页签里显示在最上面）。
-        if is_cre then
+        if is_reflow then
             -- 表格单元格继承段落的 text-indent，首行文字被推下去、列宽跟着歪。
             local table_row = userTweakRow(reader, TWEAK_TABLE_NO_INDENT, _("No indent for tables"))
             table_row.subtweak = "table"
@@ -1286,11 +1288,56 @@ function M.getSliders(reader)
         end
     end
 
+    -- 内嵌样式 / 视图模式：跟 KOReader 原生的排版设置走，存在 configurable 里（按书）。
+    -- 它们和「启用样式微调」总开关无关，所以放在那个 if 外面，但仍归到「原生」子页签。
+    if is_reflow then
+        out[#out + 1] = {
+            type = "toggle",
+            subtweak = "native",
+            key = "embedded_css",
+            label = _("Embedded style"),
+            get_on = function() return configurable.embedded_css == 1 end,
+            on_toggle = function()
+                reader.typeset:onToggleEmbeddedStyleSheet(configurable.embedded_css ~= 1)
+            end,
+        }
+    end
+    -- 视图模式（crengine）：configurable.view_mode + SetViewMode("page"/"scroll")
+    if is_reflow then
+        out[#out + 1] = {
+            type = "choice",
+            subtweak = "native",
+            key = "view_mode",
+            label = _("View Mode"),
+            -- 用 C_("View mode", ...) 带上下文，和 KOReader 原生 creoptions 一致。
+            -- 用裸 _("Page") 会撞上别处 "Page %d of %d" 之类的词条，显示成「第」。
+            default_label = C_("View mode", "page"),
+            choices = {
+                { id = "page",   label = C_("View mode", "page") },
+                { id = "scroll", label = C_("View mode", "continuous") },
+            },
+            -- configurable.view_mode：0 = page，非 0 = scroll（见 readercoptlistener.lua:20）
+            get_active = function() return configurable.view_mode == 1 and "scroll" or "page" end,
+            get_current_label = function()
+                return configurable.view_mode == 1 and C_("View mode", "continuous")
+                    or C_("View mode", "page")
+            end,
+            on_pick = function(id)
+                local scroll = (id == "scroll")
+                -- onSetViewMode 只写 readerview.view_mode 和 document，
+                -- 不写 configurable.view_mode —— 那是持久化用的，
+                -- 不自己写的话按钮状态不动、重开书也会回到旧值。
+                configurable.view_mode = scroll and 1 or 0
+                reader:handleEvent(Event:new("SetViewMode", scroll and "scroll" or "page"))
+            end,
+        }
+    end
+
     -- 图片微调 / 表格微调：在「样式微调」页里作为二级页签出现。
     -- 它们是 QuickUI 自己的功能，跟 KOReader 的「样式微调」总开关无关，
     -- 所以放在上面那个 if 外面；subtweak 字段决定归到哪个二级页签。
     -- 只对 crengine 文档有意义（PDF / DjVu 不走 CSS 渲染）。
-    if is_cre then
+    if is_reflow then
         out[#out + 1] = {
             type = "hint",
             subtweak = "image",
@@ -1385,9 +1432,42 @@ function M.getSliders(reader)
 
     end
 
-    if is_pdf then
-        out[#out + 1] = {
+
+    -- ── PDF / DjVu 排版（「排版」页签） ──────────────────────────
+    -- 全部照 KOReader 原生 ui/data/koptoptions.lua 的字段、事件和显示条件来。
+    -- should_show 照搬原生的 show_func；原生用 enabled_func（变灰）的地方，
+    -- 这里统一改成不显示 —— 和面板里其它不可用项的取舍保持一致。
+    -- has_kopt 保证是 PDF/DjVu，但 configurable 仍然可能因为引擎异常而缺失。
+    -- 缺了就没有任何字段可读写，整块跳过比一路 nil 崩到底好。
+    if has_kopt and configurable then
+        local CFG = configurable
+
+        --- 加一条 PDF 排版行（只在本页签显示）。
+        local function pdf_row(row)
+            row.group = "pdf_layout"
+            out[#out + 1] = row
+        end
+
+        local function is_on(v) return v == 1 end
+
+        -- 设备能力的安全查询：不同设备/版本上这些方法不一定都有，缺了就当 false，
+        -- 而不是抛「attempt to call a nil value」。
+        local function dev_can(name)
+            local fn = Device and Device[name]
+            if type(fn) ~= "function" then return false end
+            local ok, v = pcall(fn, Device)
+            return ok and v == true
+        end
+        local function fb_bpp()
+            return Device and Device.screen and Device.screen.fb_bpp or nil
+        end
+
+
+        -- 原「滑块」页签里的 5 个 PDF 滑块，挪到「缩放」子页签。
+        -- 对比度排第一，其余四个按原生条件（zoom_mode_genus）决定是否出现。
+        pdf_row{
             key = "pdf_contrast",
+            subtab = "zoom",
             label = _("Contrast"),
             enabled_key = "qa_panel_reader_gamma",
             min = 0.8, max = 50, step = 0.1, precision = "%.1f",
@@ -1404,8 +1484,9 @@ function M.getSliders(reader)
                 return v
             end,
         }
-        out[#out + 1] = {
+        pdf_row{
             key = "pdf_zoom_overlap_h",
+            subtab = "zoom",
             enabled_key = "qa_panel_reader_zoom",
             label = _("Horizontal overlap"),
             min = 0, max = 84, step = 1,
@@ -1424,8 +1505,9 @@ function M.getSliders(reader)
                 return g ~= nil and g < 3
             end,
         }
-        out[#out + 1] = {
+        pdf_row{
             key = "pdf_zoom_overlap_v",
+            subtab = "zoom",
             label = _("Vertical overlap"),
             enabled_key = "qa_panel_reader_zoom",
             min = 0, max = 84, step = 1,
@@ -1444,8 +1526,9 @@ function M.getSliders(reader)
                 return g ~= nil and g < 3
             end,
         }
-        out[#out + 1] = {
+        pdf_row{
             key = "pdf_zoom_range_number",
+            subtab = "zoom",
             enabled_key = "qa_panel_reader_zoom",
             label = _("Rows") .. "/" .. _("Columns"),
             min = 0.1, max = 8, step = 0.1, precision = "%.1f",
@@ -1465,8 +1548,9 @@ function M.getSliders(reader)
                 return g ~= nil and (g == 1 or g == 2)
             end,
         }
-        out[#out + 1] = {
+        pdf_row{
             key = "pdf_zoom_factor",
+            subtab = "zoom",
             label = _("Zoom factor"),
             enabled_key = "qa_panel_reader_zoom",
             min = 0.1, max = 20, step = 0.1, precision = "%.1f",
@@ -1485,7 +1569,585 @@ function M.getSliders(reader)
                 return g ~= nil and g == 0
             end,
         }
+
+        -- 屏幕方向：全局设备状态（Screen:getRotationMode），不属于某本书。
+        -- 和原生 koptoptions 的 rotation_mode 一致：values/values 顺序取自
+        -- optionsutil.rotation_modes，event = SetRotationMode 直接传 mode 值。
+        -- 这里用 current_func 语义：始终读 Screen，不读 configurable。
+        -- Screen.DEVICE_ROTATED_* 是平台常量，老版本/别的平台不一定都有；
+        -- getRotationMode 同理。缺任何一样就整行不显示。
+        local ROTATIONS
+        if Screen.DEVICE_ROTATED_COUNTER_CLOCKWISE
+                and Screen.DEVICE_ROTATED_UPRIGHT
+                and Screen.DEVICE_ROTATED_CLOCKWISE
+                and Screen.DEVICE_ROTATED_UPSIDE_DOWN
+                and type(Screen.getRotationMode) == "function" then
+            ROTATIONS = {
+                { Screen.DEVICE_ROTATED_COUNTER_CLOCKWISE, C_("Rotation", "⤹ 90°") },
+                { Screen.DEVICE_ROTATED_UPRIGHT,           C_("Rotation", "↑ 0°") },
+                { Screen.DEVICE_ROTATED_CLOCKWISE,         C_("Rotation", "⤸ 90°") },
+                { Screen.DEVICE_ROTATED_UPSIDE_DOWN,       C_("Rotation", "↓ 180°") },
+            }
+        end
+        if ROTATIONS then
+            local rot_choices, rot_labels = {}, {}
+            for _idx, d in ipairs(ROTATIONS) do
+                local sid = tostring(d[1])
+                rot_choices[#rot_choices + 1] = { id = sid, label = d[2] }
+                rot_labels[sid] = d[2]
+            end
+            local function cur_rotation()
+                local ok, m = pcall(Screen.getRotationMode, Screen)
+                return ok and m or nil
+            end
+            pdf_row{
+                type = "choice",
+                key = "kopt_rotation_mode",
+                subtab = "view",
+                label = _("Rotation"),
+                default_label = C_("Rotation", "↑ 0°"),
+                choices = rot_choices,
+                get_active = function()
+                    local m = cur_rotation()
+                    return m ~= nil and tostring(m) or nil
+                end,
+                get_current_label = function()
+                    return rot_labels[tostring(cur_rotation())] or C_("Rotation", "↑ 0°")
+                end,
+                on_pick = function(id)
+                    reader:handleEvent(Event:new("SetRotationMode", tonumber(id)))
+                end,
+            }
+        end
+
+        -- 视图模式：page_scroll 0/1，事件 SetScrollMode
+        pdf_row{
+            type = "choice",
+            key = "kopt_page_scroll",
+            subtab = "view",
+            label = _("View Mode"),
+            default_label = C_("View mode", "page"),
+            choices = {
+                -- 用 C_ 带上下文，和 KOReader 原生 koptoptions 的 C_("View mode", ...) 对齐，
+                -- 否则命不中它自己 po 里的翻译
+                { id = "page",   label = C_("View mode", "page") },
+                { id = "scroll", label = C_("View mode", "continuous") },
+            },
+            get_active = function() return is_on(CFG.page_scroll) and "scroll" or "page" end,
+            get_current_label = function()
+                return is_on(CFG.page_scroll) and C_("View mode", "continuous")
+                    or C_("View mode", "page")
+            end,
+            on_pick = function(id)
+                local scroll = (id == "scroll")
+                -- onSetScrollMode 收的是布尔值（原生 koptoptions 的 args = {false, true}），
+                -- 传 1/0 的话 `if not page_scroll` 永远不成立，关不掉连续模式。
+                CFG.page_scroll = scroll and 1 or 0
+                if reader.view then reader.view.page_scroll = scroll end
+                reader:handleEvent(Event:new("SetScrollMode", scroll))
+            end,
+        }
+
+        -- 页面间隙：只在连续模式下有意义
+        pdf_row{
+            type = "choice",
+            key = "kopt_page_gap_height",
+            subtab = "view",
+            label = _("Page Gap"),
+            default_label = "0",
+            choices = {
+                { id = "0",  label = "0" },
+                { id = "2",  label = "2" },
+                { id = "4",  label = "4" },
+                { id = "8",  label = "8" },
+                { id = "16", label = "16" },
+                { id = "32", label = "32" },
+                { id = "64", label = "64" },
+            },
+            should_show = function() return is_on(CFG.page_scroll) end,
+            get_active = function() return tostring(CFG.page_gap_height) end,
+            get_current_label = function() return tostring(CFG.page_gap_height) end,
+            on_pick = function(id)
+                local v = tonumber(id)
+                -- onPageGapUpdate 只改 self.page_gap.height，不写 configurable
+                CFG.page_gap_height = v
+                reader:handleEvent(Event:new("PageGapUpdate", v))
+            end,
+        }
+
+        -- 重排开关：本身无条件显示
+        pdf_row{
+            type = "toggle",
+            key = "kopt_text_wrap",
+            subtab = "reflow",
+            label = _("Reflow"),
+            get_on = function() return is_on(CFG.text_wrap) end,
+            on_toggle = function()
+                -- koptinterface 渲染时直接看 configurable.text_wrap，
+                -- 所以自己写这个字段，再触发重绘。
+                -- （ToggleReflow 走的是 ReaderPaging 的 self.view，未必指向当前文档，
+                --   实测点了没反应。）
+                local v = is_on(CFG.text_wrap) and 0 or 1
+                CFG.text_wrap = v
+                reader:handleEvent(Event:new("ReflowUpdated", v))
+                reader:handleEvent(Event:new("UpdatePos"))
+            end,
+        }
+
+        -- 缩放目标 / 适配方式：只在非重排模式下可用。
+        --
+        -- 数字和名字的对应关系来自 readerzooming.lua 的 zoom_genus_to_mode：
+        --   [4]=page [3]=content [2]=columns [1]=rows [0]=manual
+        -- 注意不是按 koptoptions 里的书写顺序 —— 反着来的。
+        -- SetZoomMode 收的是拼好的字符串（"page"/"pagewidth"/"contentheight"/"columns"…），
+        -- 传表或数字会崩在 mode_to_combo 的 zoom_mode:match()。
+        local GENUS_TO_MODE = { ["4"]="page", ["3"]="content", ["2"]="columns", ["1"]="rows", ["0"]="manual" }
+        local MODE_TO_GENUS = {}
+        for k, v in pairs(GENUS_TO_MODE) do MODE_TO_GENUS[v] = k end
+        local genus_choices = {
+            { id = "4", label = _("page") },
+            { id = "3", label = _("content") },
+            { id = "2", label = _("columns") },
+            { id = "1", label = _("rows") },
+            { id = "0", label = _("manual") },
+        }
+        pdf_row{
+            type = "choice",
+            key = "kopt_zoom_mode_genus",
+            subtab = "zoom",
+            label = _("Zoom to"),
+            default_label = _("page"),
+            choices = genus_choices,
+            should_show = function() return not is_on(CFG.text_wrap) end,
+            get_active = function()
+                local m = GENUS_TO_MODE[tostring(CFG.zoom_mode_genus)]
+                return m and MODE_TO_GENUS[m] or "4"
+            end,
+            get_current_label = function()
+                -- GENUS_TO_MODE 给的是原始英文串，必须再过 _() 才有中文
+                return _(GENUS_TO_MODE[tostring(CFG.zoom_mode_genus)] or "page")
+            end,
+            on_pick = function(id)
+                -- page/content 还要带上当前的 type（width/height/""），否则会退回默认
+                local mode = GENUS_TO_MODE[id]
+                if not mode then return end
+                if mode == "page" or mode == "content" then
+                    local TYPE_TO_MODE = { ["2"] = "", ["1"] = "width", ["0"] = "height" }
+                    mode = mode .. (TYPE_TO_MODE[tostring(CFG.zoom_mode_type)] or "")
+                end
+                -- SetZoomMode 会经 _updateConfigurable 反推 genus/type 写回 configurable，
+                -- 这里先乐观写一次，界面立刻反映；事件回来后以引擎算出的为准。
+                if GENUS_TO_MODE[id] == "page" or GENUS_TO_MODE[id] == "content" then
+                    CFG.zoom_mode_genus = tonumber(id)
+                else
+                    CFG.zoom_mode_genus = tonumber(id)
+                    CFG.zoom_mode_type = 2
+                end
+                reader:handleEvent(Event:new("SetZoomMode", mode))
+            end,
+        }
+
+        -- 适配方式：只在 page / content 缩放目标下有意义（原生 show_func: genus > 2）。
+        -- type 的映射来自 zoom_type_to_mode：[2]=""（整页）[1]="width" [0]="height"
+        local TYPE_TO_MODE = { ["2"] = "", ["1"] = "width", ["0"] = "height" }
+        local MODE_TO_TYPE = { [""] = "2", width = "1", height = "0" }
+        pdf_row{
+            type = "choice",
+            key = "kopt_zoom_mode_type",
+            subtab = "zoom",
+            label = _("Fit"),
+            default_label = _("page"),
+            choices = {
+                { id = "2", label = _("page") },
+                { id = "1", label = _("width") },
+                { id = "0", label = _("height") },
+            },
+            should_show = function()
+                return not is_on(CFG.text_wrap) and (CFG.zoom_mode_genus or 4) > 2
+            end,
+            get_active = function()
+                return tostring(CFG.zoom_mode_type or 2)
+            end,
+            get_current_label = function()
+                local t = tostring(CFG.zoom_mode_type or 2)
+                if t == "1" then return _("width") end
+                if t == "0" then return _("height") end
+                return _("page")
+            end,
+            on_pick = function(id)
+                local genus = GENUS_TO_MODE[tostring(CFG.zoom_mode_genus)] or "page"
+                local mode = genus .. (TYPE_TO_MODE[id] or "")
+                -- SetZoomMode 会经 _updateConfigurable 反推 type 写回 configurable；
+                -- 先乐观写一次，界面立刻反映。
+                CFG.zoom_mode_type = tonumber(id)
+                reader:handleEvent(Event:new("SetZoomMode", mode))
+            end,
+        }
+
+        -- 翻页方向：原生条件 text_wrap == 0 且 zoom_mode_genus < 3（和「重叠」一样），
+        -- 也就是只在 columns / rows / manual 下出现。
+        local DIRECTIONS = {
+            { "7", _("Left to Right, Top to Bottom") },
+            { "6", _("Top to Bottom, Left to Right") },
+            { "5", _("Left to Right, Bottom to Top") },
+            { "4", _("Bottom to Top, Left to Right") },
+            { "3", _("Bottom to Top, Right to Left") },
+            { "2", _("Right to Left, Bottom to Top") },
+            { "1", _("Top to Bottom, Right to Left") },
+            { "0", _("Right to Left, Top to Bottom") },
+        }
+        local dir_choices = {}
+        local dir_labels = {}
+        for _idx, d in ipairs(DIRECTIONS) do
+            dir_choices[#dir_choices + 1] = { id = d[1], label = d[2] }
+            dir_labels[d[1]] = d[2]
+        end
+        pdf_row{
+            type = "choice",
+            key = "kopt_zoom_direction",
+            subtab = "zoom",
+            label = _("Direction"),
+            default_label = _("Left to Right, Top to Bottom"),
+            choices = dir_choices,
+            should_show = function()
+                local g = CFG.zoom_mode_genus
+                return not is_on(CFG.text_wrap) and g ~= nil and g < 3
+            end,
+            get_active = function() return tostring(CFG.zoom_direction or 7) end,
+            get_current_label = function()
+                return dir_labels[tostring(CFG.zoom_direction or 7)] or tostring(CFG.zoom_direction or 7)
+            end,
+            on_pick = function(id)
+                CFG.zoom_direction = tonumber(id)
+                reader:handleEvent(Event:new("DefineZoom"))
+            end,
+        }
+
+        -- 页面裁剪
+        pdf_row{
+            type = "choice",
+            key = "kopt_trim_page",
+            subtab = "zoom",
+            label = _("Page Crop"),
+            default_label = _("none"),
+            choices = {
+                { id = "3", label = C_("Page crop", "none") },
+                { id = "1", label = C_("Page crop", "auto") },
+                { id = "2", label = C_("Page crop", "semi-auto") },
+                { id = "0", label = C_("Page crop", "manual") },
+            },
+            should_show = function() return dev_can("isTouchDevice") or dev_can("hasDPad") end,
+            get_active = function() return tostring(CFG.trim_page) end,
+            get_current_label = function()
+                local v = tostring(CFG.trim_page)
+                local map = {
+                    ["3"] = C_("Page crop", "none"),
+                    ["1"] = C_("Page crop", "auto"),
+                    ["2"] = C_("Page crop", "semi-auto"),
+                    ["0"] = C_("Page crop", "manual"),
+                }
+                return map[v] or v
+            end,
+            on_pick = function(id)
+                local v = tonumber(id)
+                CFG.trim_page = v
+                -- PageCrop 收的是字符串（readercropping.lua 里按 "auto"/"none" 判断），
+                -- 不是 configurable 里的 3/1/2/0。
+                local MODE = { ["3"] = "none", ["1"] = "auto", ["2"] = "semi-auto", ["0"] = "manual" }
+                reader:handleEvent(Event:new("PageCrop", MODE[id] or "none"))
+            end,
+        }
+
+        -- 边距
+        local MARGINS = { "0.05", "0.10", "0.25", "0.40", "0.55", "0.70", "0.85", "1.00" }
+        local margin_choices = {}
+        for _idx, m in ipairs(MARGINS) do
+            margin_choices[#margin_choices + 1] = { id = m, label = m }
+        end
+        pdf_row{
+            type = "choice",
+            key = "kopt_page_margin",
+            subtab = "zoom",
+            label = _("Margin"),
+            default_label = "0.10",
+            choices = margin_choices,
+            get_active = function() return string.format("%.2f", tonumber(CFG.page_margin) or 0.1) end,
+            get_current_label = function()
+                return string.format("%.2f", tonumber(CFG.page_margin) or 0.1)
+            end,
+            on_pick = function(id)
+                local v = tonumber(id)
+                -- page_margin 进 getContextHash（Configurable:hash 会把所有数字字段算进去），
+                -- 所以改完缓存会自动失效、重建 k2pdfopt context。
+                -- 但 onMarginUpdate 只发 ReZoom（重算缩放），不会请求重绘，得自己补。
+                CFG.page_margin = v
+                reader:handleEvent(Event:new("MarginUpdate", v))
+                reader:handleEvent(Event:new("RedrawCurrentPage"))
+            end,
+        }
+
+        -- 去水印：原生要求 white_threshold == 255
+        pdf_row{
+            type = "toggle",
+            key = "kopt_page_opt",
+            subtab = "view",
+            label = _("Dewatermark"),
+            should_show = function() return CFG.white_threshold == 255 end,
+            get_on = function() return is_on(CFG.page_opt) end,
+            on_toggle = function()
+                CFG.page_opt = is_on(CFG.page_opt) and 0 or 1
+                reader:handleEvent(Event:new("UpdatePos"))
+            end,
+        }
+
+        -- 背景清理：原生 show_func 是 document.is_pdf == true（DjVu 没有这项），
+        -- 没有专门事件，写 configurable 后重绘。
+        pdf_row{
+            type = "toggle",
+            key = "kopt_background_cleanup",
+            subtab = "view",
+            label = _("Background Cleanup"),
+            should_show = function()
+                local doc = reader.document
+                return doc and doc.is_pdf == true
+            end,
+            get_on = function() return is_on(CFG.background_cleanup) end,
+            on_toggle = function()
+                CFG.background_cleanup = is_on(CFG.background_cleanup) and 0 or 1
+                reader:handleEvent(Event:new("UpdatePos"))
+            end,
+        }
+
+        -- 抖动：原生里 hw_dithering 和 sw_dithering 二选一 ——
+        -- 硬件能抖动就用 hw_dithering，否则才用 sw_dithering（还要求屏幕 8bpp）。
+        -- readerview.lua 的 onDitheringUpdate 也是按这个顺序挑字段读的。
+        pdf_row{
+            type = "toggle",
+            key = "kopt_hw_dithering",
+            subtab = "view",
+            label = _("Dithering"),
+            should_show = function()
+                return dev_can("hasEinkScreen") and dev_can("canHWDither")
+            end,
+            get_on = function() return is_on(CFG.hw_dithering) end,
+            on_toggle = function()
+                local v = is_on(CFG.hw_dithering) and 0 or 1
+                -- onHWDitheringUpdate 只改 document.hw_dithering
+                CFG.hw_dithering = v
+                reader:handleEvent(Event:new("HWDitheringUpdate", v == 1))
+            end,
+        }
+        pdf_row{
+            type = "toggle",
+            key = "kopt_sw_dithering",
+            subtab = "view",
+            label = _("Dithering"),
+            should_show = function()
+                return dev_can("hasEinkScreen") and not dev_can("canHWDither")
+                    and fb_bpp() == 8
+            end,
+            get_on = function() return is_on(CFG.sw_dithering) end,
+            on_toggle = function()
+                local v = is_on(CFG.sw_dithering) and 0 or 1
+                -- onSWDitheringUpdate 只改 document.sw_dithering
+                CFG.sw_dithering = v
+                reader:handleEvent(Event:new("SWDitheringUpdate", v == 1))
+            end,
+        }
+
+        -- 字号：原生 FONT_SCALE_FACTORS，event = FontSizeUpdate，只在重排模式下可用。
+        local FONT_SCALES = {0.2, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.3, 1.6, 2.0}
+        pdf_row{
+            key = "pdf_font_size",
+            subtab = "reflow",
+            label = _("Font Size"),
+            -- 复用面板里的「字号」开关：EPUB 和 PDF 都用 qa_panel_reader_font_size
+            enabled_key = "qa_panel_reader_font_size",
+            min = 0.2, max = 2.0, step = 0.1, precision = "%.1f",
+            default = function() return 1.0 end,
+            global_key = "kopt_font_size",
+            should_show = function() return is_on(CFG.text_wrap) end,
+            get = function() return CFG.font_size or 1.0 end,
+            set = function(v)
+                v = math.max(0.2, math.min(2.0, v))
+                CFG.font_size = v
+                reader:handleEvent(Event:new("FontSizeUpdate", v))
+                return v
+            end,
+        }
+
+        -- 行距：原生 values = {1.0, 1.2, 1.4}，只在重排模式下可用。
+        local LINE_SPACINGS = {
+            { "1",   C_("Line spacing", "small") },
+            { "1.2", C_("Line spacing", "medium") },
+            { "1.4", C_("Line spacing", "large") },
+        }
+        local ls_choices, ls_labels = {}, {}
+        for _idx, d in ipairs(LINE_SPACINGS) do
+            ls_choices[#ls_choices + 1] = { id = d[1], label = d[2] }
+            ls_labels[d[1]] = d[2]
+        end
+        pdf_row{
+            type = "choice",
+            key = "kopt_line_spacing",
+            subtab = "reflow",
+            label = _("Line Spacing"),
+            default_label = C_("Line spacing", "medium"),
+            choices = ls_choices,
+            should_show = function() return is_on(CFG.text_wrap) end,
+            get_active = function()
+                return ls_labels[string.format("%g", tonumber(CFG.line_spacing) or 1.2)] and
+                    string.format("%g", tonumber(CFG.line_spacing) or 1.2) or "1.2"
+            end,
+            get_current_label = function()
+                return ls_labels[string.format("%g", tonumber(CFG.line_spacing) or 1.2)]
+                    or C_("Line spacing", "medium")
+            end,
+            on_pick = function(id)
+                CFG.line_spacing = tonumber(id)
+                -- koptinterface 渲染时读 configurable.line_spacing，重绘即可。
+                reader:handleEvent(Event:new("UpdatePos"))
+            end,
+        }
+
+        -- 对齐：原生 values = {-1,0,1,2,3}，只在重排模式下可用。
+        local ALIGNS = {
+            { "-1", C_("Alignment", "auto") },
+            { "0",  C_("Alignment", "left") },
+            { "1",  C_("Alignment", "center") },
+            { "2",  C_("Alignment", "right") },
+            { "3",  C_("Alignment", "justify") },
+        }
+        local al_choices, al_labels = {}, {}
+        for _idx, d in ipairs(ALIGNS) do
+            al_choices[#al_choices + 1] = { id = d[1], label = d[2] }
+            al_labels[d[1]] = d[2]
+        end
+        pdf_row{
+            type = "choice",
+            key = "kopt_justification",
+            subtab = "reflow",
+            label = _("Alignment"),
+            default_label = C_("Alignment", "auto"),
+            choices = al_choices,
+            should_show = function() return is_on(CFG.text_wrap) end,
+            get_active = function() return tostring(CFG.justification or 0) end,
+            get_current_label = function()
+                return al_labels[tostring(CFG.justification or 0)] or C_("Alignment", "auto")
+            end,
+            on_pick = function(id)
+                CFG.justification = tonumber(id)
+                reader:handleEvent(Event:new("UpdatePos"))
+            end,
+        }
+
+        -- 词间距：原生 values 来自 G_defaults 的 DKOPTREADER_CONFIG_WORD_SPACINGS，
+        -- 默认是 {0.05, -0.2, 0.375}，默认值 -0.2。只在重排模式下可用。
+        local WORD_SPACINGS = {
+            { "0.05",  C_("Word gap", "small") },
+            { "-0.2",  C_("Word gap", "auto") },
+            { "0.375", C_("Word gap", "large") },
+        }
+        local ws_choices, ws_labels = {}, {}
+        for _idx, d in ipairs(WORD_SPACINGS) do
+            ws_choices[#ws_choices + 1] = { id = d[1], label = d[2] }
+            ws_labels[d[1]] = d[2]
+        end
+        pdf_row{
+            type = "choice",
+            key = "kopt_word_spacing",
+            subtab = "reflow",
+            label = _("Word Gap"),
+            default_label = C_("Word gap", "auto"),
+            choices = ws_choices,
+            should_show = function() return is_on(CFG.text_wrap) end,
+            get_active = function()
+                return string.format("%g", tonumber(CFG.word_spacing) or -0.2)
+            end,
+            get_current_label = function()
+                return ws_labels[string.format("%g", tonumber(CFG.word_spacing) or -0.2)]
+                    or C_("Word gap", "auto")
+            end,
+            on_pick = function(id)
+                CFG.word_spacing = tonumber(id)
+                reader:handleEvent(Event:new("UpdatePos"))
+            end,
+        }
+
+        -- 渲染质量：原生要求 text_wrap == 1。
+        -- 值不是 0/1/2 而是 0.5 / 1.0 / 1.5（见 koptoptions 的 values）。
+        -- 标签要用 C_("Quality", ...) 才能命中 KOReader 自己的翻译。
+        local QUALITY_LABELS = {
+            ["0.5"] = C_("Quality", "low"),
+            ["1"]   = C_("Quality", "default"),
+            ["1.5"] = C_("Quality", "high"),
+        }
+        pdf_row{
+            type = "choice",
+            key = "kopt_quality",
+            subtab = "reflow",
+            label = C_("Quality", "Render Quality"),
+            default_label = C_("Quality", "default"),
+            choices = {
+                { id = "0.5", label = C_("Quality", "low") },
+                { id = "1",   label = C_("Quality", "default") },
+                { id = "1.5", label = C_("Quality", "high") },
+            },
+            should_show = function() return is_on(CFG.text_wrap) end,
+            get_active = function()
+                local v = tonumber(CFG.quality) or 1
+                return string.format("%g", v)
+            end,
+            get_current_label = function()
+                local v = tonumber(CFG.quality) or 1
+                return QUALITY_LABELS[string.format("%g", v)] or string.format("%g", v)
+            end,
+            on_pick = function(id)
+                CFG.quality = tonumber(id)
+                reader:handleEvent(Event:new("UpdatePos"))
+            end,
+        }
+
+        -- 文档反色：原生要求夜间模式开着
+        pdf_row{
+            type = "toggle",
+            key = "kopt_nightmode_document",
+            subtab = "view",
+            label = _("Invert Document"),
+            should_show = function() return Device.screen.night_mode end,
+            get_on = function() return is_on(CFG.nightmode_document) end,
+            on_toggle = function()
+                -- koptinterface 渲染时直接读 configurable.nightmode_document，
+                -- KOReader 没有对应的 Update 事件，写完让当前页重绘即可。
+                CFG.nightmode_document = is_on(CFG.nightmode_document) and 0 or 1
+                reader:handleEvent(Event:new("UpdatePos"))
+            end,
+        }
+
+        -- 文档分栏：原生要求 text_wrap == 1
+        pdf_row{
+            type = "choice",
+            key = "kopt_max_columns",
+            subtab = "reflow",
+            label = _("Document Columns"),
+            default_label = "1",
+            choices = {
+                { id = "1", label = "1" },
+                { id = "2", label = "2" },
+                { id = "3", label = "3" },
+            },
+            should_show = function() return is_on(CFG.text_wrap) end,
+            get_active = function() return tostring(CFG.max_columns) end,
+            get_current_label = function() return tostring(CFG.max_columns) end,
+            on_pick = function(id)
+                -- koptinterface 用 configurable.max_columns 调 kc:setColumns()，
+                -- 没有专门的更新事件，写完重绘就行。
+                CFG.max_columns = tonumber(id)
+                reader:handleEvent(Event:new("UpdatePos"))
+            end,
+        }
     end
+
 
     return out
 end
@@ -1903,7 +2565,8 @@ function M.appendTweakRow(vg, opts, inner_w, label_size, show_parent)
     end
     if opts.type == "hint" then
         -- 一行小字说明，不可点。用来交代「轻点 / 长按」这类没法从标签上看出来的约定。
-        vg[#vg + 1] = Button:new{
+        -- 用深灰（不是纯黑）和普通条目区分开，读起来像注解而不是设置项。
+        local hint_btn = Button:new{
             text = opts.label,
             width = inner_w,
             height = Screen:scaleBySize(24),
@@ -1915,6 +2578,10 @@ function M.appendTweakRow(vg, opts, inner_w, label_size, show_parent)
             show_parent = show_parent,
             callback = function() end,
         }
+        if hint_btn.label_widget then
+            hint_btn.label_widget.fgcolor = Blitbuffer.COLOR_DARK_GRAY
+        end
+        vg[#vg + 1] = hint_btn
         return
     end
     local row
@@ -1922,6 +2589,9 @@ function M.appendTweakRow(vg, opts, inner_w, label_size, show_parent)
         row = M.buildChoiceRow(opts, inner_w, label_size, show_parent, nil)
     elseif opts.type == "toggle" then
         row = M.buildToggleRow(opts, inner_w, label_size, show_parent, nil)
+    elseif opts.type == nil then
+        -- 没有 type 的是普通滑块（PDF 排版页里那几个就是这么进来的）
+        row = M.buildSliderRow(opts, inner_w, label_size, show_parent, nil)
     end
     if row then
         vg[#vg + 1] = VerticalSpan:new{ width = Screen:scaleBySize(8) }
@@ -1942,9 +2612,9 @@ function M.buildToggleRow(opts, row_width, label_size, show_parent, on_change)
     local row_w = row_width
 
     local function label_text()
-        local mark = opts.get_on() and "✓ " or "  "
+        -- 打勾放在文字后面：前面打勾会让文字起始位置随勾的状态左右跳
         local text = opts.get_label and opts.get_label() or opts.label
-        return mark .. text
+        return opts.get_on() and (text .. "  ✓") or text
     end
 
     local btn
@@ -2033,11 +2703,19 @@ function M.show()
     -- 「样式微调」页里的二级页签：原生 / 图片 / 表格。
     M._subtweak = M._subtweak or "native"
 
+    -- 一级页签。crengine 文档显示前三项，PDF / DjVu 显示后四项 ——
+    -- 两者互斥，所以任何一本书上最多只有 4 个页签，一行放得下。
     local TABS = {
         { id = "sliders", label = _("Sliders") },
         { id = "tweaks",  label = _("Style Tweaks") },
         { id = "bg",      label = _("Reading Background") },
+        -- PDF / DjVu（kopt）的排版设置
+        { id = "zoom",    label = _("Zoom") },
+        -- 重排放在视图前面：重排是「怎么排版」，视图是「怎么显示」，先排版后显示
+        { id = "reflow",  label = _("Reflow") },
+        { id = "view",    label = _("View") },
     }
+    local PDF_TABS = { zoom = true, view = true, reflow = true }
 
     -- 「样式微调」页里的二级页签。提到这一层是为了左右滑动切页签时能一起循环。
     local SUBTABS = {
@@ -2052,14 +2730,17 @@ function M.show()
     -- 注意别拿 reader.styletweak 判断 —— 它在 readerui 里是无条件注册的，
     -- PDF 文档一样有这个对象，拿它当条件会让 PDF 也冒出这个页签。
     local function tab_available(id)
-        if id == "tweaks" or id == "bg" then
-            return Utils.isReflowable(reader.document)
+        if PDF_TABS[id] then
+            return Utils.hasKoptConfig(reader.document)
         end
-        return true
+        -- 剩下的都是 crengine 的页
+        return Utils.isReflowable(reader.document)
     end
 
-    -- 选中的页被关掉时（换了文档）退回滑块页。
-    if not tab_available(M._tab) then M._tab = "sliders" end
+    -- 选中的页被关掉时（换了文档）退回一个能用的页。
+    if not tab_available(M._tab) then
+        M._tab = Utils.hasKoptConfig(reader.document) and "zoom" or "sliders"
+    end
 
     do
         local shown = {}
@@ -2098,10 +2779,12 @@ function M.show()
         vg[#vg + 1] = VerticalSpan:new{ width = Screen:scaleBySize(10) }
     end
 
-    local regular, tweak_rows, bg_rows = {}, {}, {}
+    local regular, tweak_rows, bg_rows, pdf_rows = {}, {}, {}, {}
     for _idx, opts in ipairs(sliders) do
         if opts.group == "reading_bg" then
             bg_rows[#bg_rows + 1] = opts
+        elseif opts.group == "pdf_layout" then
+            pdf_rows[#pdf_rows + 1] = opts
         elseif opts.type then
             tweak_rows[#tweak_rows + 1] = opts
         else
@@ -2112,9 +2795,12 @@ function M.show()
     -- 1. Regular sliders（「滑块」页签）
     if M._tab == "sliders" then
         for _idx, opts in ipairs(regular) do
-            local row = M.buildSliderRow(opts, inner_w, label_size, temp_parent, nil)
-            vg[#vg + 1] = row
-            vg[#vg + 1] = VerticalSpan:new{ width = Screen:scaleBySize(8) }
+            -- should_show 为 false 的行直接不显示（和 KOReader 原生菜单的条件对齐）
+            if not opts.should_show or opts.should_show() then
+                local row = M.buildSliderRow(opts, inner_w, label_size, temp_parent, nil)
+                vg[#vg + 1] = row
+                vg[#vg + 1] = VerticalSpan:new{ width = Screen:scaleBySize(8) }
+            end
         end
     end
 
@@ -2151,8 +2837,8 @@ function M.show()
             local RT = reader.styletweak
             if M._subtweak == "native" and RT then
                 local function master_label()
-                    local mark = (RT.enabled ~= false) and "✓ " or "  "
-                    return mark .. _("Enable style tweaks")
+                    local text = _("Enable style tweaks")
+                    return (RT.enabled ~= false) and (text .. "  ✓") or text
                 end
                 local master_btn
                 master_btn = Button:new{
@@ -2177,7 +2863,8 @@ function M.show()
             end
 
             for _idx, opts in ipairs(tweak_rows) do
-                if (opts.subtweak or "native") == M._subtweak then
+                if (opts.subtweak or "native") == M._subtweak
+                        and (not opts.should_show or opts.should_show()) then
                     M.appendTweakRow(vg, opts, inner_w, label_size, temp_parent)
                 end
             end
@@ -2189,7 +2876,8 @@ function M.show()
         do
             local enabled = rbg_cget(RBG_KEYS.enabled, false) == true
             local function master_label()
-                return (enabled and "✓ " or "  ") .. _("Enable reading background")
+                local text = _("Enable reading background")
+                    return enabled and (text .. "  ✓") or text
             end
             local master_btn
             master_btn = Button:new{
@@ -2224,6 +2912,37 @@ function M.show()
                         vg[#vg + 1] = row
                     end
                 end
+            end
+        end
+    end
+
+    -- 3b. PDF / DjVu 排版（缩放 / 视图 / 重排 / 其他，各是一级页签）
+    if PDF_TABS[M._tab] and Utils.hasKoptConfig(reader.document) then
+        --- 改完值后重开面板。PDF 这些项的 should_show 互相依赖
+        --- （比如打开「分栏」会影响别的项、改「缩放目标」会影响那四个滑块），
+        --- 不重开的话得先翻到别的页签再回来才看得到变化。
+        local function reopen()
+            UIManager:close(_dialog)
+            _dialog = nil
+            M.show()
+        end
+        local function wrap_then(row, field)
+            local orig = row[field]
+            row[field] = function(...)
+                if orig then orig(...) end
+                reopen()
+            end
+        end
+
+        for _idx, opts in ipairs(pdf_rows) do
+            if (opts.subtab or "zoom") == M._tab
+                    and (not opts.should_show or opts.should_show()) then
+                if opts.type == "choice" then
+                    wrap_then(opts, "on_pick")
+                elseif opts.type == "toggle" then
+                    wrap_then(opts, "on_toggle")
+                end
+                M.appendTweakRow(vg, opts, inner_w, label_size, temp_parent)
             end
         end
     end
@@ -2467,9 +3186,10 @@ function M.show()
     end
     -- 左右滑动切换页签。
     --
-    -- 把「一级页签 + 样式微调页里的二级页签」摊平成一个序列来循环，例如：
-    --   滑块 → 样式微调(原生) → 样式微调(图片) → 样式微调(表格) → 阅读背景 → 回到滑块
-    -- 这样在样式微调页里继续往同一方向滑，会依次走完三个子页签再进下一页。
+    -- 只在「样式微调」页展开成它的三个子页签，其余页签本身就是一级页签
+    -- （PDF / DjVu 的缩放 / 视图 / 重排 / 其他 也是），所以循环序列是：
+    --   crengine: 滑块 → 样式微调(原生) → 样式微调(图片) → 样式微调(表格) → 阅读背景 → 回到滑块
+    --   kopt:     缩放 → 视图 → 重排 → 其他 → 回到缩放
     function PickerDlg:onSwipe(arg, ges)
         local direction = BD.flipDirectionIfMirroredUILayout(ges.direction)
         if direction ~= "west" and direction ~= "east" then return false end
@@ -2491,7 +3211,8 @@ function M.show()
 
         local cur = 1
         for i, e in ipairs(flat) do
-            if e.tab == M._tab and (e.sub == nil or e.sub == M._subtweak) then
+            local same_sub = (e.sub == nil) or (e.sub == M._subtweak)
+            if e.tab == M._tab and same_sub then
                 cur = i
                 break
             end

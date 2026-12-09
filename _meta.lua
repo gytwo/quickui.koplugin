@@ -4,6 +4,6 @@ return {
     fullname = _("QuickUI"),
     plugin_id = "quickui_plugin",
     description = _([[QuickUI: Quick Actions, Cover Visuals, Cloze Mode, Header & Footer, Edit Metadata— more efficient KOReader]]),
-    version = "1.2.8",
+    version = "1.3.0",
     author = "gytwo",
 }

@@ -80,6 +80,7 @@
         -- "grid" = page-preview grid, "grid_simple" = simple variant.
         -- Setting it here makes it the default; applying a preset that has the
         -- key still overrides it.
+        -- 底部上滑的行为：grid / grid_simple = 打开页面浏览；native = 不拦截，走 KOReader 原生排版菜单
         qa_swipe_up_view = "grid",
 
         -- Common Settings
@@ -374,6 +375,18 @@
     function Utils.isFixedLayout(doc)
         local provider = Utils.providerOf(doc)
         return provider == "mupdf" or provider == "djvulibre" or provider == "picdocument"
+    end
+
+    --- 走 kopt 重排引擎的固定版式文档（PDF / XPS / CBZ / DjVu）。
+    ---
+    --- pdfdocument 和 djvudocument 都会 require document/koptinterface 并
+    --- setDefaultConfigurable(self.configurable)，所以 kopt_* 那套排版设置对两者都有效；
+    --- picdocument 的 info.configurable = false，没有 configurable，排除掉。
+    ---@param doc table|nil
+    ---@return boolean
+    function Utils.hasKoptConfig(doc)
+        local provider = Utils.providerOf(doc)
+        return provider == "mupdf" or provider == "djvulibre"
     end
 
     function Utils.set(key, value)

@@ -194,6 +194,9 @@ function QuickUI:installSwipeUpPatch()
             if ok_get then choice = value end
 
             local ui = self_rc and self_rc.ui
+
+            -- 只有选了页面浏览才拦截手势；其余情况（关闭上滑）都走下面 orig()，
+            -- 也就是 KOReader 原生的排版菜单。
             if (choice == "grid" or choice == "grid_simple") and ui and ui.document then
                 local ok_pp, PP = pcall(require, "qui_actions/qa_page_preview")
                 if ok_pp and PP then
