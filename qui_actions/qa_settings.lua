@@ -496,20 +496,6 @@ function QA.showSlidersMenu(touch_menu, on_back)
     }})
     table.insert(buttons, {})
 
-    table.insert(buttons, {{
-        text = _("Show Slider Value"),
-        checked_func = function() return Utils.getBool("qa_panel_slider_show_value") end,
-        callback = function(tm)
-            Utils.set("qa_panel_slider_show_value", not Utils.getBool("qa_panel_slider_show_value"))
-            if tm then tm:updateItems() end
-            if touch_menu then touch_menu:updateItems() end
-            QA.refreshQuickPanel()
-            if _sliders_dialog then UIManager:close(_sliders_dialog); _sliders_dialog = nil end
-            QA.showSlidersMenu(touch_menu, on_back)
-        end,
-    }})
-    table.insert(buttons, {})
-    
     -- ---- Hardware ----
     table.insert(buttons, {{
         text = _("Frontlight Slider"),

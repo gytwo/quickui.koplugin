@@ -2059,3 +2059,79 @@ msgstr "底部上滑打开简单网格"
 
 msgid "Bottom swipe opens Grid"
 msgstr "底部上滑打开网格"
+
+# ============================================================
+# Reader Sliders - Image zoom
+# ============================================================
+
+msgid "Fit block images"
+msgstr "自适应块图"
+
+msgid "Fit inline images"
+msgstr "自适应行内图"
+
+msgid "Shrink oversized block images"
+msgstr "缩小超大块图"
+
+msgid "Shrink oversized inline images"
+msgstr "缩小超大型内图"
+
+msgid "Reopen the book to apply it, and make sure \"Enable style tweaks\" is on."
+msgstr "重新打开书籍后生效。若没变化，请在「样式微调」里确认已勾选「启用样式微调」。"
+
+msgid "Failed to write the style tweak file"
+msgstr "写入样式微调文件失败"
+
+msgid "Image tweaks"
+msgstr "图片微调"
+
+msgid "Table tweaks"
+msgstr "表格微调"
+
+msgid "No indent for tables"
+msgstr "表格不缩进"
+
+msgid "Reopen the book to apply it."
+msgstr "重新打开书籍后生效。"
+
+msgid "Saved as default for all books"
+msgstr "已存为所有书籍的默认设置"
+
+msgid "Default removed"
+msgstr "已取消默认"
+
+msgid "Max image zoom"
+msgstr "图片最大放大倍数"
+
+msgid "1× (no upscaling)"
+msgstr "1×（不放大）"
+
+msgid "Tap: this book only.  Hold: save as the default for all books."
+msgstr "轻点：仅对本书生效。长按：保存为所有书籍的默认设置。"
+
+msgid "Ignore tables related HTML presentational hints"
+msgstr "忽略表格的 HTML 呈现属性"
+
+msgid "Full-width tables"
+msgstr "表格全宽"
+
+msgid "Ignore publisher table and cell widths"
+msgstr "忽略出版方设置的表格与单元格宽度"
+
+msgid "Center small tables"
+msgstr "小表格居中"
+
+msgid "Ignore publisher vertical alignment in tables"
+msgstr "忽略表格内的垂直对齐"
+
+msgid "Alternate background color of table rows"
+msgstr "表格行交替底色"
+
+msgid "Show borders on all tables"
+msgstr "所有表格显示边框"
+
+msgid "Full-width images"
+msgstr "图片全屏宽显示"
+
+msgid "Vertically center-align images relative to text"
+msgstr "图片相对文本垂直居中对齐"

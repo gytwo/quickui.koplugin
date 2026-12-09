@@ -43,6 +43,7 @@ local GestureRange    = require("ui/gesturerange")
 local HorizontalGroup = require("ui/widget/horizontalgroup")
 local HorizontalSpan  = require("ui/widget/horizontalspan")
 local InfoMessage     = require("ui/widget/infomessage")
+local LineWidget      = require("ui/widget/linewidget")
 local InputContainer  = require("ui/widget/container/inputcontainer")
 local Notification    = require("ui/widget/notification")
 local PathChooser     = require("ui/widget/pathchooser")
@@ -539,6 +540,345 @@ end
 
 -- ---- hook ----
 
+-- ── 图片自动缩放 ──────────────────────────────────────────────
+--
+-- CREngine 自带一套图片缩放（crengine.image.scaling.*），但 KOReader 启动时把
+-- 四组 mode 全置 0（见 frontend/document/credocument.lua，它改用 render.dpi 统一缩放），
+-- 所以默认不生效。这里把它重新打开：
+--
+--   mode  = 2  自由缩放（0=关 / 1=整数倍 / 2=任意倍）
+--   scale = 上限倍数
+--
+-- 实际放大缩小多少由 CREngine 自己算：按「原始宽高比 + 能不能放进段落宽/页高」定，
+-- 不是死乘 scale。小图放大填满，大图缩小放得下，行内图与块图各用各的一组配置。
+-- scale 只在源码里被夹到 >=1（lvtextfm.cpp: if maxScaleMult<1 → 1），
+-- 所以它就是一个上限，不是实际倍数。
+--- 阅读滑块弹窗里文字的字号上限（逻辑像素）。
+--- scaleBySize 在大屏上会把 10 放大到 20+，整页看着太挤，这里封顶。
+local READER_PANEL_MAX_FONT_SIZE = 18
+local IMAGE_ZOOM_SCALE_DEFAULT = 2
+local IMAGE_ZOOM_MODE_FREE = 2
+local IMAGE_ZOOM_MODE_OFF = 0
+
+--- 用户选的倍数上限。
+---
+--- 可选项对齐 CREngine 的编译期常量 MAX_IMAGE_SCALE_MUL（crengine/include/crsetup.h.cmake
+--- 里写死为 2）：源码注释是「scale: 2=scale up to *2, 3=scale up to *3」，
+--- 而 lvtextfm.cpp 会把 <1 的值夹成 1，所以 1 就是「不放大」。
+local IMAGE_ZOOM_SCALES = { 1, 2, 3 }
+local IMAGE_ZOOM_SCALE_KEY = "qa_common_image_zoom_scale"
+
+--- 四组各自独立：放大/缩小 × 块图/行内图。
+--- CREngine 的判定看图片在版面上的位置，不看书里写了什么：独占一行的算块图，
+--- 混在文字行里的算行内图。两组互不影响，所以给用户自己挑。
+---
+--- @field key string 全局配置里的键
+--- @field doc_key string sdr 里的单本覆盖键
+--- @field prop string Crengine 属性名
+--- @field label string
+---@type { key: string, doc_key: string, prop: string, label: string }[]
+local IMAGE_ZOOM_GROUPS = {
+    { key = "qa_common_image_zoom_in_block",   doc_key = "quickui_image_zoom_in_block",
+      prop = "zoomin.block",   label = _("Fit block images") },
+    { key = "qa_common_image_zoom_in_inline",  doc_key = "quickui_image_zoom_in_inline",
+      prop = "zoomin.inline",  label = _("Fit inline images") },
+    { key = "qa_common_image_zoom_out_block",  doc_key = "quickui_image_zoom_out_block",
+      prop = "zoomout.block",  label = _("Shrink oversized block images") },
+    { key = "qa_common_image_zoom_out_inline", doc_key = "quickui_image_zoom_out_inline",
+      prop = "zoomout.inline", label = _("Shrink oversized inline images") },
+}
+
+-- ── 图片缩放的「全局默认 + 单本覆盖」 ──────────────────────────
+--
+-- 和阅读背景同一套逻辑：全局值存在 quickui 配置文件里（Utils），
+-- 当前这本书可以在面板里单独覆盖（写进 sdr 的 doc_settings）。
+-- 有覆盖就用覆盖，没有就回落到全局值。
+
+---@param reader table|nil
+---@return table|nil doc_settings
+local function imageZoomDocSettings(reader)
+    local r = reader or (require("apps/reader/readerui") or {}).instance
+    return r and r.doc_settings
+end
+
+--- 读某个键：先看本书覆盖，再看全局。
+---@param reader table|nil
+---@param doc_key string
+---@param global_key string
+---@param default any
+---@return any
+local function imageZoomGet(reader, doc_key, global_key, default)
+    local doc_settings = imageZoomDocSettings(reader)
+    if doc_settings and doc_settings:has(doc_key) then
+        return doc_settings:readSetting(doc_key)
+    end
+    return Utils.get(global_key, default)
+end
+
+--- 本书是否单独覆盖了这个键。
+---@param reader table|nil
+---@param doc_key string
+---@return boolean
+local function imageZoomHasDocOverride(reader, doc_key)
+    local doc_settings = imageZoomDocSettings(reader)
+    return doc_settings ~= nil and doc_settings:has(doc_key)
+end
+
+--- 写本书覆盖（value 为 nil 表示清除覆盖，回到全局值）。
+---@param reader table|nil
+---@param doc_key string
+---@param value any
+local function imageZoomSetDoc(reader, doc_key, value)
+    local doc_settings = imageZoomDocSettings(reader)
+    if not doc_settings then return end
+    if value == nil then
+        doc_settings:delSetting(doc_key)
+    else
+        doc_settings:saveSetting(doc_key, value)
+    end
+    doc_settings:flush()
+end
+
+--- 当前上限倍数（本书覆盖 > 全局 > 默认 2）。
+---@param reader table|nil
+---@return number
+local function imageZoomScale(reader)
+    local v = tonumber(imageZoomGet(reader, IMAGE_ZOOM_SCALE_KEY .. "_doc", IMAGE_ZOOM_SCALE_KEY, nil))
+        or IMAGE_ZOOM_SCALE_DEFAULT
+    for _idx, allowed in ipairs(IMAGE_ZOOM_SCALES) do
+        if allowed == v then return v end
+    end
+    return IMAGE_ZOOM_SCALE_DEFAULT
+end
+
+-- ── 用户样式微调（图片 / 表格公用） ────────────────────────────
+--
+-- 这几条要改的是「排版细节」，CREngine 的 image.scaling 只管图片尺寸，做不到。
+-- 做法：往 KOReader 官方的用户样式目录 styletweaks/ 写一个 css，由 KOReader 自己
+-- 拼进样式表（见 readerstyletweak.lua 的 process_tweaks_dir）——
+-- 比 hook setStyleSheet 稳，也不跟原生 Style Tweaks 抢优先级。
+-- 代价是重开文档才生效，所以开关只负责写/删文件 + 同步 style_tweaks 的启用标记。
+--
+-- 这些是 QuickUI 自己的功能，跟 KOReader 的「样式微调」总开关无关，
+-- 但都在 crengine 文档上才有意义（PDF / DjVu 不经过 CSS 渲染）。
+
+--- 一条用户样式微调。
+---@class QuickUIUserTweak
+---@field file string 文件名（含 .css），也是 style_tweaks 里的键
+---@field setting string 存开关的配置键
+---@field css string 文件内容
+---@field title string 菜单里显示的名字（同时是文件名给人的印象）
+
+---@type QuickUIUserTweak
+local TWEAK_TABLE_NO_INDENT = {
+    file = "quickui_table_no_indent.css",
+    setting = "qa_common_table_no_indent",
+    -- KOReader 的「段落缩进」自带 body,...,td,th { text-indent: 0 }，所以单元格本身没问题；
+    -- 真正缩进的是单元格里的 <p>（p { text-indent: 1.2em !important; } 照样命中它们）。
+    -- 用 table * 把所有后代一网打尽：不管书里的表格嵌套多少层、套了什么容器都盖得住。
+    -- （* 通用选择器 crengine 支持，见 lvstsheet.cpp 的 cssrt_universal。）
+    css = "table, table * { text-indent: 0 !important; }\n",
+}
+
+--- 用户样式目录（KOReader 的 DataStorage 约定，见 readerstyletweak.lua:646）。
+---
+--- 用 getFullDataDir() 而不是 getDataDir()：没设 KO_HOME 时后者返回 "."
+--- （相对当前工作目录），而 getFullDataDir() 会把它换成 lfs.currentdir() 的绝对路径，
+--- 中途 chdir 也不会写错地方。KOReader 自己扫描时用的是 getDataDir()，两者指向同一目录。
+---@return string
+local function styletweaksDir()
+    return require("datastorage"):getFullDataDir() .. "/styletweaks"
+end
+
+--- 把这条 tweak 的 css 写到 styletweaks/（已存在就跳过）。
+---
+--- 文件只写不删：KOReader 的 tweaks_by_id 是 init() 扫这个目录建起来的，
+--- 文件一直在，原生那个开关按钮才能随时点，不用每次重开文档。
+---@param tweak QuickUIUserTweak
+---@return boolean ok
+local function ensureTweakFile(tweak)
+    local lfs = require("libs/libkoreader-lfs")
+    local path = styletweaksDir() .. "/" .. tweak.file
+    -- 内容一致就不动写盘；不一致（插件更新过这条 CSS）就重写，
+    -- 否则设备上永远留的还是老规则。
+    local f = io.open(path, "r")
+    if f then
+        local current = f:read("*a")
+        f:close()
+        if current == tweak.css then return true end
+    end
+    local dir = styletweaksDir()
+    if lfs.attributes(dir, "mode") ~= "directory" then
+        local ok, err = lfs.mkdir(dir)
+        if not ok then
+            require("logger").warn("QuickUI: mkdir styletweaks failed", tostring(err))
+            return false
+        end
+    end
+    f = io.open(path, "w")
+    if not f then return false end
+    f:write(tweak.css)
+    f:close()
+    return true
+end
+
+--- 这条 tweak 现在开没开。直接问 KOReader，不自己存一份状态。
+---@param reader table ReaderUI
+---@param tweak QuickUIUserTweak
+---@return boolean
+local function tweakEnabled(reader, tweak)
+    local RT = reader and reader.styletweak
+    if RT and RT.isTweakEnabled then
+        return RT:isTweakEnabled(tweak.file) == true
+    end
+    return false
+end
+
+--- 开 / 关这条 tweak。
+---
+--- 和 KOReader 原生那个按钮完全一致：调 onToggleStyleTweak，它改的是
+--- doc_tweaks（只影响当前这本书），并立刻 updateCssText(true) 重排 ——
+--- 所以不用重开文档。想要全局生效，用户按原生习惯长按那条 tweak 去设。
+---@param reader table ReaderUI
+---@param tweak QuickUIUserTweak
+---@param on boolean 目标状态
+---@return boolean 当前文档能不能立刻反映这个改动
+local function applyUserTweak(reader, tweak, on)
+    if not ensureTweakFile(tweak) then return false end
+    local RT = reader and reader.styletweak
+    if not (RT and RT.onToggleStyleTweak) then return false end
+    -- KOReader 的 tweaks_by_id 只在 addToMainMenu 里填，而那是用户点开主菜单才跑的。
+    -- 没点过主菜单就是空的，这里自己补一条 —— 结构和 process_tweaks_dir 建的一致。
+    if RT.tweaks_by_id and not RT.tweaks_by_id[tweak.file] then
+        RT.tweaks_by_id[tweak.file] = {
+            id = tweak.file,
+            title = tweak.file,
+            css_path = styletweaksDir() .. "/" .. tweak.file,
+            priority = 10,
+        }
+    end
+    if tweakEnabled(reader, tweak) ~= on then
+        RT:onToggleStyleTweak(tweak.file, nil, true)
+    end
+    return true
+end
+
+--- 把这条 tweak 存为默认（全局），对应原生长按里的「设为默认」。
+--- 直接改 global_tweaks 再重排，不弹原生那个信息页。
+---@param reader table ReaderUI
+---@param tweak QuickUIUserTweak
+---@return boolean
+local function makeTweakDefault(reader, tweak)
+    if not ensureTweakFile(tweak) then return false end
+    local RT = reader and reader.styletweak
+    if not (RT and RT.global_tweaks and RT.updateCssText) then return false end
+    if RT.global_tweaks[tweak.file] then
+        -- 已经是默认了：取消默认，回到「只影响这本书」的状态。
+        RT.global_tweaks[tweak.file] = nil
+        if RT.doc_tweaks and RT.doc_tweaks[tweak.file] == false then
+            RT.doc_tweaks[tweak.file] = nil
+        end
+    else
+        -- 设为默认：清掉这本书上的单独覆盖，让全局说了算。
+        if RT.doc_tweaks then RT.doc_tweaks[tweak.file] = nil end
+        RT.global_tweaks[tweak.file] = true
+    end
+    local gs = G_reader_settings
+    if gs then
+        gs:saveSetting("style_tweaks", RT.global_tweaks)
+        gs:flush()
+    end
+    RT:updateCssText(true)
+    return true
+end
+
+--- 启动 / 换书时把文件补齐，并把状态同步给 KOReader。
+--- 换设备、插件升级、用户手动清了 styletweaks 目录，都靠这一步补回来。
+function M.syncUserTweaks()
+    -- 配置还没加载（模块刚 require 时 _G.__QUICKUI_CONFIG 可能还是 nil）：
+    -- 这时候读到的开关一律是默认 false，照它做会把用户的设置冲掉。等下次再说。
+    if type(_G.__QUICKUI_CONFIG) ~= "table" then return end
+    for _idx, tweak in ipairs({ TWEAK_TABLE_NO_INDENT }) do
+        ensureTweakFile(tweak)
+    end
+end
+
+--- 生成一个「用户样式微调」开关行。
+---@param reader table ReaderUI
+---@param tweak QuickUIUserTweak
+---@param label string
+---@return table
+local function userTweakRow(reader, tweak, label)
+    return {
+        type = "toggle",
+        key = tweak.setting,
+        label = label,
+        get_on = function() return tweakEnabled(reader, tweak) end,
+        on_toggle = function()
+            local on = not tweakEnabled(reader, tweak)
+            if not applyUserTweak(reader, tweak, on) then
+                UIManager:show(InfoMessage:new{
+                    text = _("Reopen the book to apply it."), timeout = 3,
+                })
+            end
+        end,
+        -- 长按 = 存为默认（全局），和原生那条 tweak 的长按是一个意思。
+        hold_callback = function()
+            if not makeTweakDefault(reader, tweak) then
+                UIManager:show(InfoMessage:new{
+                    text = _("Reopen the book to apply it."), timeout = 3,
+                })
+                return
+            end
+            UIManager:show(Notification:new{
+                text = (reader.styletweak.global_tweaks[tweak.file]
+                        and _("Saved as default for all books")
+                        or _("Default removed")),
+            })
+        end,
+    }
+end
+
+--- 这一组开没开（本书覆盖 > 全局）。
+---@param reader table|nil
+---@param group table
+---@return boolean
+local function imageZoomOn(reader, group)
+    return imageZoomGet(reader, group.doc_key, group.key, false) == true
+end
+
+--- 往文档上写一组（或全部撤回）。
+---@param reader table|nil
+---@param doc table
+---@param on boolean
+---@param prop string|nil 省略则四组一起
+local function writeImageZoom(reader, doc, on, prop)
+    -- setIntProperty 在 CreDocument 下面的 _document 上，CreDocument 本身没暴露这个方法。
+    local cre = doc and doc._document
+    if not (cre and cre.setIntProperty) then return end
+    for _idx, g in ipairs(IMAGE_ZOOM_GROUPS) do
+        if not prop or g.prop == prop then
+            local prefix = "crengine.image.scaling." .. g.prop
+            cre:setIntProperty(prefix .. ".mode", on and IMAGE_ZOOM_MODE_FREE or IMAGE_ZOOM_MODE_OFF)
+            cre:setIntProperty(prefix .. ".scale", on and imageZoomScale(reader) or 1)
+        end
+    end
+end
+
+--- 按当前四组开关整体应用一遍，然后重排。
+--- 属性本身由 onPreRenderDocument 钩子在每次渲染前补（KOReader 每次建文档会置回 0）；
+--- 这里负责刚切开关时立刻生效 + 把关掉的那组撤回。
+---@param reader table ReaderUI
+local function applyImageZoom(reader)
+    local doc = reader and reader.document
+    for _idx, g in ipairs(IMAGE_ZOOM_GROUPS) do
+        writeImageZoom(reader, doc, imageZoomOn(reader, g), g.prop)
+    end
+    reader:handleEvent(Event:new("ApplyStyleSheet"))
+    UIManager:setDirty(reader, "ui")
+    return true
+end
+
 local function rbg_install_hook()
     local ReaderRolling = require("apps/reader/modules/readerrolling")
     if ReaderRolling._quickui_rbg_patched then return end
@@ -549,6 +889,15 @@ local function rbg_install_hook()
     local orig_pre = ReaderRolling.onPreRenderDocument
     ReaderRolling.onPreRenderDocument = function(self, ...)
         if orig_pre then orig_pre(self, ...) end
+        -- 图片自动缩放：KOReader 每次新建文档都把 crengine.image.scaling.* 置回 0
+        -- （credocument.lua 里写死的），所以不能只在开关时设一次，渲染前补上才稳。
+        pcall(function()
+            local ui = self.ui
+            local doc = ui and ui.document
+            for _idx, g in ipairs(IMAGE_ZOOM_GROUPS) do
+                writeImageZoom(ui, doc, imageZoomOn(ui, g), g.prop)
+            end
+        end)
         if rbg_cget(RBG_KEYS.enabled, false) ~= true then return end
         pcall(function()
             local doc = self.ui and self.ui.document
@@ -602,9 +951,8 @@ end
 function M.getSliders(reader)
     if not reader or not reader.document then return {} end
 
-    local provider = reader.document.provider
-    local is_cre = provider == "crengine"
-    local is_pdf = provider == "mupdf" or provider == "kopt"
+    local is_cre = Utils.isReflowable(reader.document)
+    local is_pdf = Utils.isFixedLayout(reader.document)
     local configurable = reader.document.configurable
     local G_defaults = rawget(_G, "G_defaults")
 
@@ -805,12 +1153,22 @@ function M.getSliders(reader)
             }
         end
 
+        -- 表格不缩进：QuickUI 自己的，不受「启用样式微调」总开关限制，
+        -- 所以放在下面那个 if 外面。排在原生表格 tweak 之前（二级页签里显示在最上面）。
+        if is_cre then
+            -- 表格单元格继承段落的 text-indent，首行文字被推下去、列宽跟着歪。
+            local table_row = userTweakRow(reader, TWEAK_TABLE_NO_INDENT, _("No indent for tables"))
+            table_row.subtweak = "table"
+            out[#out + 1] = table_row
+        end
+
         -- ── Style Tweaks (crengine only) ─────────────────────────────
         if reader.styletweak and reader.styletweak.enabled ~= false then
             local RT = reader.styletweak
 
             out[#out + 1] = {
                 type = "toggle",
+                subtweak = "native",
                 key = "cjk_tailored",
                 label = _("Tailor widths and text-indent for CJK"),
                 get_on = function() return RT:isTweakEnabled("cjk_tailored") end,
@@ -825,6 +1183,7 @@ function M.getSliders(reader)
             }
             out[#out + 1] = {
                 type = "choice",
+                subtweak = "native",
                 key = "first_line_indent",
                 label = _("Paragraph first-line indentation"),
                 default_label = _("Default"),
@@ -860,6 +1219,7 @@ function M.getSliders(reader)
             }
             out[#out + 1] = {
                 type = "choice",
+                subtweak = "native",
                 key = "paragraph_spacing",
                 label = _("Spacing between paragraphs"),
                 default_label = _("Default"),
@@ -886,7 +1246,142 @@ function M.getSliders(reader)
                     end
                 end,
             }
+
+            -- 原生「表格」分组下的 7 条，id / 标题 / css 全部照抄
+            -- frontend/ui/data/css_tweaks.lua 的 "Tables" 子菜单：
+            --   table_no_presentational_hints / table_full_width / table_td_width_auto /
+            --   table_margin_left_right_auto / td_vertical_align_none /
+            --   table_row_odd_even / table_force_border
+            -- 行为也照原生：受「启用样式微调」总开关限制（关着时这一段不生成，
+            -- 和上面 CJK、首行缩进、段间距一样）。
+            local TABLE_TWEAKS = {
+                { id = "table_no_presentational_hints",
+                  label = _("Ignore tables related HTML presentational hints") },
+                { id = "table_full_width",
+                  label = _("Full-width tables") },
+                { id = "table_td_width_auto",
+                  label = _("Ignore publisher table and cell widths") },
+                { id = "table_margin_left_right_auto",
+                  label = _("Center small tables") },
+                { id = "td_vertical_align_none",
+                  label = _("Ignore publisher vertical alignment in tables") },
+                { id = "table_row_odd_even",
+                  label = _("Alternate background color of table rows") },
+                { id = "table_force_border",
+                  label = _("Show borders on all tables") },
+            }
+            for _idx, tw in ipairs(TABLE_TWEAKS) do
+                local tid = tw.id
+                out[#out + 1] = {
+                    type = "toggle",
+                    subtweak = "table",
+                    key = tid,
+                    label = tw.label,
+                    get_on = function() return RT:isTweakEnabled(tid) end,
+                    on_toggle = function() RT:onToggleStyleTweak(tid, nil, true) end,
+                }
+            end
+
         end
+    end
+
+    -- 图片微调 / 表格微调：在「样式微调」页里作为二级页签出现。
+    -- 它们是 QuickUI 自己的功能，跟 KOReader 的「样式微调」总开关无关，
+    -- 所以放在上面那个 if 外面；subtweak 字段决定归到哪个二级页签。
+    -- 只对 crengine 文档有意义（PDF / DjVu 不走 CSS 渲染）。
+    if is_cre then
+        out[#out + 1] = {
+            type = "hint",
+            subtweak = "image",
+            label = _("Tap: this book only.  Hold: save as the default for all books."),
+        }
+
+        -- 倍数上限：只影响下面四组里的「放大」方向。
+        -- 取值受 CREngine 的 MAX_IMAGE_SCALE_MUL 约束（crsetup.h.cmake 写死 2，
+        -- 源码注释也写明 1/2/3），超出范围的会按越界处理，所以这里只给 1/2/3。
+        out[#out + 1] = {
+            type = "choice",
+            subtweak = "image",
+            key = IMAGE_ZOOM_SCALE_KEY,
+            label = _("Max image zoom"),
+            choices = {
+                { id = "1", label = _("1× (no upscaling)") },
+                { id = "2", label = "2×" },
+                { id = "3", label = "3×" },
+            },
+            get_active = function() return tostring(imageZoomScale(reader)) end,
+            get_current_label = function()
+                return tostring(imageZoomScale(reader)) .. "×"
+            end,
+            on_pick = function(id)
+                -- 单击：只改当前这本书（写进 sdr），全局默认值不动。
+                imageZoomSetDoc(reader, IMAGE_ZOOM_SCALE_KEY .. "_doc", tonumber(id))
+                applyImageZoom(reader)
+            end,
+            hold_callback = function()
+                -- 长按：把当前这本书的倍数存为所有书的默认。
+                Utils.set(IMAGE_ZOOM_SCALE_KEY, imageZoomScale(reader))
+                imageZoomSetDoc(reader, IMAGE_ZOOM_SCALE_KEY .. "_doc", nil)
+                applyImageZoom(reader)
+                UIManager:show(Notification:new{
+                    text = _("Saved as default for all books"),
+                })
+            end,
+        }
+
+        -- 图片缩放：CREngine 自带的 image.scaling，KOReader 默认四组全关（改用 render.dpi）。
+        -- 四组各管一边，用户自己挑：小图放大 / 大图缩小 × 块图 / 行内图。
+        -- 倍数只是上限，具体放多大由 CREngine 按「宽高比 + 可用空间」算。
+        for _idx, g in ipairs(IMAGE_ZOOM_GROUPS) do
+            out[#out + 1] = {
+                type = "toggle",
+                subtweak = "image",
+                key = g.key,
+                label = g.label,
+                get_on = function() return imageZoomOn(reader, g) end,
+                on_toggle = function()
+                    -- 单击：只改当前这本书（写进 sdr），全局默认值不动。
+                    imageZoomSetDoc(reader, g.doc_key, not imageZoomOn(reader, g))
+                    applyImageZoom(reader)
+                end,
+                hold_callback = function()
+                    -- 长按：设为所有书的默认（写全局 + 清掉本书覆盖），和原生那条 tweak 一个意思。
+                    local on = not imageZoomOn(reader, g)
+                    Utils.set(g.key, on)
+                    imageZoomSetDoc(reader, g.doc_key, nil)
+                    applyImageZoom(reader)
+                    UIManager:show(Notification:new{
+                        text = on and _("Saved as default for all books")
+                            or _("Default removed"),
+                    })
+                end,
+            }
+        end
+
+        -- 原生「图片」分组下的 2 条，排在四个缩放开关之后。
+        -- id / 标题照抄 css_tweaks.lua 的 "Images" 子菜单；和原生一样受
+        -- 「启用样式微调」总开关限制 —— 关着时整段不生成。
+        local RT_img = reader.styletweak
+        if RT_img and RT_img.enabled ~= false then
+            local IMAGE_TWEAKS = {
+                { id = "image_full_width",
+                  label = _("Full-width images") },
+                { id = "image_valign_middle",
+                  label = _("Vertically center-align images relative to text") },
+            }
+            for _idx, tw in ipairs(IMAGE_TWEAKS) do
+                local tid = tw.id
+                out[#out + 1] = {
+                    type = "toggle",
+                    subtweak = "image",
+                    key = tid,
+                    label = tw.label,
+                    get_on = function() return RT_img:isTweakEnabled(tid) end,
+                    on_toggle = function() RT_img:onToggleStyleTweak(tid, nil, true) end,
+                }
+            end
+        end
+
     end
 
     if is_pdf then
@@ -1023,9 +1518,18 @@ function M.buildSliderRow(opts, row_width, label_size, show_parent, on_change, n
         text_font_bold = false,
         show_parent = show_parent,
         callback = function()
+            -- 行可以自己接管「点标签」的动作（比如前光要记下关灯前的亮度）
+            if opts.on_label_tap then
+                opts.on_label_tap(apply)
+                return
+            end
             if apply then apply(opts.min) end
         end,
         hold_callback = function()
+            if opts.on_label_hold then
+                opts.on_label_hold(apply)
+                return
+            end
             local dv = opts.default and opts.default() or opts.min
             if type(dv) == "table" then dv = dv[1] end
             if dv ~= nil and apply then
@@ -1138,7 +1642,7 @@ function M.buildSliderRow(opts, row_width, label_size, show_parent, on_change, n
         callback = function()
             local dv = opts.default and opts.default() or opts.min
             if type(dv) == "table" then dv = dv[1] end
-            local spin = SpinWidget:new{
+            local spin_args = {
                 title_text = opts.label,
                 value = opts.get() or opts.min,
                 value_min = opts.min,
@@ -1150,23 +1654,26 @@ function M.buildSliderRow(opts, row_width, label_size, show_parent, on_change, n
                 callback = function(spin_w)
                     if apply then apply(spin_w.value) end
                 end,
-                extra_text = _("Set as default"),
-                extra_callback = function(spin_w)
-                    if G_reader_settings and opts.global_key then
-                        local v = spin_w.value
-                        if opts.global_is_pair then
-                            G_reader_settings:saveSetting(opts.global_key, {v, v})
-                        else
-                            G_reader_settings:saveSetting(opts.global_key, v)
-                        end
-                        UIManager:show(Notification:new{
-                            text = _("Set as default"),
-                            timeout = 2,
-                        })
-                    end
-                end,
             }
-            UIManager:show(spin)
+            -- 只有能落到全局设置（copt_* / kopt_* 这类）的滑块才给「设为默认」。
+            -- 前光、色温没有对应的全局默认值，给了按钮也点不动，索性不显示。
+            if opts.global_key then
+                spin_args.extra_text = _("Set as default")
+                spin_args.extra_callback = function(spin_w)
+                    if not G_reader_settings then return end
+                    local v = spin_w.value
+                    if opts.global_is_pair then
+                        G_reader_settings:saveSetting(opts.global_key, {v, v})
+                    else
+                        G_reader_settings:saveSetting(opts.global_key, v)
+                    end
+                    UIManager:show(Notification:new{
+                        text = _("Set as default"),
+                        timeout = 2,
+                    })
+                end
+            end
+            UIManager:show(SpinWidget:new(spin_args))
         end,
         hold_callback = function()
             local dv = opts.default and opts.default() or opts.min
@@ -1204,12 +1711,15 @@ function M.buildSliderRow(opts, row_width, label_size, show_parent, on_change, n
         show_parent = show_parent,
         callback = function() apply(slider.value - (opts.step or 1)) end,
         bordersize = 0, background = nil, framebg = nil,
+        -- 不设的话 Button 用自己的默认字号（20），会比标签和数值大一圈。
+        text_font_size = label_size,
     }
     local plus = Button:new{
         text = "\u{FF0B}", width = small_btn_w,
         show_parent = show_parent,
         callback = function() apply(slider.value + (opts.step or 1)) end,
         bordersize = 0, background = nil, framebg = nil,
+        text_font_size = label_size,
     }
 
     local row = HorizontalGroup:new{
@@ -1298,6 +1808,15 @@ function M.buildChoiceRow(opts, row_width, label_size, show_parent, on_change)
             UIManager:show(dlg)
         end,
     }
+    -- 需要「单击选值 / 长按存默认」这种两段行为的行，自己传 hold_callback。
+    if opts.hold_callback then
+        value_btn.hold_callback = function()
+            opts.hold_callback()
+            value_btn:setText(getCurrentLabel(), value_w)
+            UIManager:setDirty(show_parent, "ui")
+            if on_change then on_change() end
+        end
+    end
 
     local label_widget = Button:new{
         text           = opts.label,
@@ -1326,6 +1845,89 @@ end
 -- Toggle row builder
 -- ============================================================
 
+--- 把一条 tweak 行追加进 VerticalGroup。
+---
+--- 支持 type：
+---   "choice" / "toggle"  普通行
+---   "header"             小标题，用来把 QuickUI 自己的分组和 KOReader 原生
+---                        Style Tweaks 区分开（{ type = "header", label = "…" }）
+---@param vg table VerticalGroup
+---@param opts table
+---@param inner_w number
+---@param label_size number
+---@param show_parent table
+--- 画一个页签按钮。选中时整个按钮反色（黑底白字），否则白底黑字。
+---
+--- 不能只传 Button 的 background：它内部把文字颜色写死成黑色
+--- （button.lua:114 `fgcolor = self.enabled and COLOR_BLACK or COLOR_DARK_GRAY`），
+--- 黑底黑字会看不见。所以建好之后再改 label_widget.fgcolor。
+---@param args table { text, width, height, font_size, active, show_parent, callback }
+---@return table Button
+local function makeTabButton(args)
+    local btn = Button:new{
+        text = args.text,
+        width = args.width,
+        height = args.height,
+        padding = 0,
+        bordersize = args.active and Screen:scaleBySize(1) or 0,
+        background = args.active and Blitbuffer.COLOR_BLACK or nil,
+        text_font_size = args.font_size,
+        text_font_bold = args.active and true or false,
+        align = "center",
+        show_parent = args.show_parent,
+        callback = args.callback,
+    }
+    if args.active and btn.label_widget then
+        btn.label_widget.fgcolor = Blitbuffer.COLOR_WHITE
+    end
+    return btn
+end
+
+function M.appendTweakRow(vg, opts, inner_w, label_size, show_parent)
+    if opts.type == "header" then
+        vg[#vg + 1] = VerticalSpan:new{ width = Screen:scaleBySize(10) }
+        vg[#vg + 1] = Button:new{
+            text = opts.label,
+            width = inner_w,
+            height = Screen:scaleBySize(26),
+            padding = 0,
+            bordersize = 0,
+            text_font_size = label_size,
+            text_font_bold = true,
+            align = "left",
+            show_parent = show_parent,
+            callback = function() end,
+        }
+        return
+    end
+    if opts.type == "hint" then
+        -- 一行小字说明，不可点。用来交代「轻点 / 长按」这类没法从标签上看出来的约定。
+        vg[#vg + 1] = Button:new{
+            text = opts.label,
+            width = inner_w,
+            height = Screen:scaleBySize(24),
+            padding = 0,
+            bordersize = 0,
+            text_font_size = label_size,
+            text_font_bold = false,
+            align = "left",
+            show_parent = show_parent,
+            callback = function() end,
+        }
+        return
+    end
+    local row
+    if opts.type == "choice" then
+        row = M.buildChoiceRow(opts, inner_w, label_size, show_parent, nil)
+    elseif opts.type == "toggle" then
+        row = M.buildToggleRow(opts, inner_w, label_size, show_parent, nil)
+    end
+    if row then
+        vg[#vg + 1] = VerticalSpan:new{ width = Screen:scaleBySize(8) }
+        vg[#vg + 1] = row
+    end
+end
+
 function M.buildToggleRow(opts, row_width, label_size, show_parent, on_change)
     local small_btn_w = Screen:scaleBySize(40)
 
@@ -1340,7 +1942,8 @@ function M.buildToggleRow(opts, row_width, label_size, show_parent, on_change)
 
     local function label_text()
         local mark = opts.get_on() and "✓ " or "  "
-        return mark .. opts.label
+        local text = opts.get_label and opts.get_label() or opts.label
+        return mark .. text
     end
 
     local btn
@@ -1361,6 +1964,15 @@ function M.buildToggleRow(opts, row_width, label_size, show_parent, on_change)
             if on_change then on_change() end
         end,
     }
+    -- 需要「单击切换 / 长按存默认」这种两段行为的行，自己传 hold_callback。
+    if opts.hold_callback then
+        btn.hold_callback = function()
+            opts.hold_callback()
+            btn:setText(label_text(), row_w)
+            UIManager:setDirty(show_parent, "ui")
+            if on_change then on_change() end
+        end
+    end
 
     return btn, btn
 end
@@ -1382,6 +1994,10 @@ function M.show()
         return
     end
 
+    -- 对齐 styletweaks 里的那几个 css。放在这里而不是 init：这个模块的 M.init
+    -- 并没有被谁来调用（面板是直接 require().show() 打开的），挂在那儿不会执行。
+    pcall(M.syncUserTweaks)
+
     local sliders = M.getSliders(reader)
     if #sliders == 0 then
         UIManager:show(InfoMessage:new{
@@ -1396,10 +2012,11 @@ function M.show()
         _dialog = nil
     end
 
+    -- 字号：scaleBySize 会让大屏上的字跟着 DPI 放大，面板一长就密密麻麻。
+    -- 这里封个顶，超过就用上限（小屏仍按原比例缩，不受影响）。
     local scale_pct = Utils.getNumber("qa_panel_label_scale_pct", 90)
-    local label_size = Screen:scaleBySize(
-        math.max(6, math.floor(12 * (scale_pct / 100)))
-    )
+    local base_fs = math.max(6, math.floor(12 * (scale_pct / 100)))
+    local label_size = math.min(Screen:scaleBySize(base_fs), READER_PANEL_MAX_FONT_SIZE)
     local panel_w    = math.floor(Screen:getWidth() * 0.85)
     local padding    = Screen:scaleBySize(14)
     local inner_w    = panel_w - padding * 2
@@ -1408,29 +2025,69 @@ function M.show()
 
     local temp_parent = {}
 
-    M._collapsed = M._collapsed or { styletweaks = true, reading_bg = true }
+    -- ── 页签 ──────────────────────────────────────────────────
+    -- 内容太长放不下一屏，按区块拆成三页；底部「配置 / 默认设置」固定留在每页底部。
+    -- 打开时停在「滑块」，之后记住上次停在哪一页（只在本次进程内记，不落盘）。
+    M._tab = M._tab or "sliders"
+    -- 「样式微调」页里的二级页签：原生 / 图片 / 表格。
+    M._subtweak = M._subtweak or "native"
 
-    local function makeCollapseHeader(title, key)
-        local collapsed = M._collapsed[key]
-        local arrow = collapsed and "▶   " or "▼ "
-        local btn = Button:new{
-            text = arrow .. title,
-            width = inner_w,
-            height = Screen:scaleBySize(30),
-            padding = 0,
-            bordersize = 0,
-            text_font_size = label_size,
-            text_font_bold = true,
-            align = "left",
-            show_parent = temp_parent,
-            callback = function()
-                M._collapsed[key] = not M._collapsed[key]
-                UIManager:close(_dialog)
-                _dialog = nil
-                M.show()
-            end,
+    local TABS = {
+        { id = "sliders", label = _("Sliders") },
+        { id = "tweaks",  label = _("Style Tweaks") },
+        { id = "bg",      label = _("Reading Background") },
+    }
+
+    -- 某页对当前文档没意义时就不给这个页签。
+    -- 「样式微调」和「阅读背景」都只对 crengine 文档有效：前者是往 CSS 里塞规则，
+    -- 后者是把图片设成页面背景，PDF / DjVu 根本不经过这条链路。
+    -- 注意别拿 reader.styletweak 判断 —— 它在 readerui 里是无条件注册的，
+    -- PDF 文档一样有这个对象，拿它当条件会让 PDF 也冒出这个页签。
+    local function tab_available(id)
+        if id == "tweaks" or id == "bg" then
+            return Utils.isReflowable(reader.document)
+        end
+        return true
+    end
+
+    -- 选中的页被关掉时（换了文档）退回滑块页。
+    if not tab_available(M._tab) then M._tab = "sliders" end
+
+    do
+        local shown = {}
+        for _idx, tab in ipairs(TABS) do
+            if tab_available(tab.id) then shown[#shown + 1] = tab end
+        end
+        local GAP = Screen:scaleBySize(6)
+        local tab_w = math.floor((inner_w - GAP * (#shown - 1)) / math.max(1, #shown))
+        local row = HorizontalGroup:new{ align = "center" }
+        for i, tab in ipairs(shown) do
+            local active = tab.id == M._tab
+            if i > 1 then row[#row + 1] = HorizontalSpan:new{ width = GAP } end
+            row[#row + 1] = makeTabButton{
+                text = tab.label,
+                width = tab_w,
+                height = Screen:scaleBySize(32),
+                font_size = label_size,
+                active = active,
+                show_parent = temp_parent,
+                callback = function()
+                    if tab.id == M._tab then return end
+                    M._tab = tab.id
+                    UIManager:close(_dialog)
+                    _dialog = nil
+                    M.show()
+                end,
+            }
+        end
+        vg[#vg + 1] = row
+        vg[#vg + 1] = VerticalSpan:new{ width = Screen:scaleBySize(10) }
+        -- 一级 / 二级页签之间的分隔线
+        vg[#vg + 1] = LineWidget:new{
+            dimen = Geom:new{ w = inner_w, h = Screen:scaleBySize(1) },
+            background = Blitbuffer.COLOR_DARK_GRAY,
         }
-        return btn
+        vg[#vg + 1] = VerticalSpan:new{ width = Screen:scaleBySize(10) }
     end
 
     local regular, tweak_rows, bg_rows = {}, {}, {}
@@ -1444,70 +2101,89 @@ function M.show()
         end
     end
 
-    -- 1. Regular sliders
-    for _idx, opts in ipairs(regular) do
-        local row = M.buildSliderRow(opts, inner_w, label_size, temp_parent, nil)
-        vg[#vg + 1] = row
-        vg[#vg + 1] = VerticalSpan:new{ width = Screen:scaleBySize(8) }
+    -- 1. Regular sliders（「滑块」页签）
+    if M._tab == "sliders" then
+        for _idx, opts in ipairs(regular) do
+            local row = M.buildSliderRow(opts, inner_w, label_size, temp_parent, nil)
+            vg[#vg + 1] = row
+            vg[#vg + 1] = VerticalSpan:new{ width = Screen:scaleBySize(8) }
+        end
     end
 
-    -- 2 + 3. Style-Tweaks section (collapsible)
-    if reader.styletweak then
-        vg[#vg + 1] = VerticalSpan:new{ width = Screen:scaleBySize(16) }
-        vg[#vg + 1] = makeCollapseHeader(_("Style Tweaks"), "styletweaks")
-
-        if not M._collapsed.styletweaks then
-            vg[#vg + 1] = VerticalSpan:new{ width = Screen:scaleBySize(8) }
-
-            local RT = reader.styletweak
-            local function master_label()
-                local mark = (RT.enabled ~= false) and "✓ " or "  "
-                return mark .. _("Enable style tweaks")
-            end
-            local master_btn
-            master_btn = Button:new{
-                text           = master_label(),
-                width          = inner_w,
-                height         = Screen:scaleBySize(30),
-                padding        = 0,
-                bordersize     = 0,
-                text_font_size = label_size,
-                text_font_bold = true,
-                align          = "left",
-                show_parent    = temp_parent,
-                callback = function()
-                    RT.enabled = not (RT.enabled ~= false)
-                    RT:updateCssText(true)
-                    UIManager:close(_dialog)
-                    _dialog = nil
-                    M.show()
-                end,
+    -- 2. Style-Tweaks（「样式微调」页签，里面再分原生 / 图片 / 表格三个二级页签）
+    if M._tab == "tweaks" and Utils.isReflowable(reader.document) then
+        do
+            -- 二级页签
+            local SUBTABS = {
+                { id = "native", label = _("Style Tweaks") },
+                { id = "image",  label = _("Image tweaks") },
+                { id = "table",  label = _("Table tweaks") },
             }
-            vg[#vg + 1] = master_btn
+            local GAP2 = Screen:scaleBySize(6)
+            local sub_w = math.floor((inner_w - GAP2 * (#SUBTABS - 1)) / #SUBTABS)
+            local sub_row = HorizontalGroup:new{ align = "center" }
+            for i, sub in ipairs(SUBTABS) do
+                local active = sub.id == M._subtweak
+                if i > 1 then sub_row[#sub_row + 1] = HorizontalSpan:new{ width = GAP2 } end
+                sub_row[#sub_row + 1] = makeTabButton{
+                    text = sub.label,
+                    width = sub_w,
+                    height = Screen:scaleBySize(28),
+                    font_size = label_size,
+                    active = active,
+                    show_parent = temp_parent,
+                    callback = function()
+                        if sub.id == M._subtweak then return end
+                        M._subtweak = sub.id
+                        UIManager:close(_dialog)
+                        _dialog = nil
+                        M.show()
+                    end,
+                }
+            end
+            vg[#vg + 1] = sub_row
+            vg[#vg + 1] = VerticalSpan:new{ width = Screen:scaleBySize(10) }
+
+            -- 「原生」页保留 KOReader 自己的总开关；图片 / 表格是我们自己的，不需要它。
+            local RT = reader.styletweak
+            if M._subtweak == "native" and RT then
+                local function master_label()
+                    local mark = (RT.enabled ~= false) and "✓ " or "  "
+                    return mark .. _("Enable style tweaks")
+                end
+                local master_btn
+                master_btn = Button:new{
+                    text           = master_label(),
+                    width          = inner_w,
+                    height         = Screen:scaleBySize(30),
+                    padding        = 0,
+                    bordersize     = 0,
+                    text_font_size = label_size,
+                    text_font_bold = true,
+                    align          = "left",
+                    show_parent    = temp_parent,
+                    callback = function()
+                        RT.enabled = not (RT.enabled ~= false)
+                        RT:updateCssText(true)
+                        UIManager:close(_dialog)
+                        _dialog = nil
+                        M.show()
+                    end,
+                }
+                vg[#vg + 1] = master_btn
+            end
 
             for _idx, opts in ipairs(tweak_rows) do
-                local row
-                if opts.type == "choice" then
-                    row = M.buildChoiceRow(opts, inner_w, label_size, temp_parent, nil)
-                elseif opts.type == "toggle" then
-                    row = M.buildToggleRow(opts, inner_w, label_size, temp_parent, nil)
-                end
-                if row then
-                    vg[#vg + 1] = VerticalSpan:new{ width = Screen:scaleBySize(8) }
-                    vg[#vg + 1] = row
+                if (opts.subtweak or "native") == M._subtweak then
+                    M.appendTweakRow(vg, opts, inner_w, label_size, temp_parent)
                 end
             end
         end
     end
 
-    -- 4. Reading Background section (collapsible)
-    if reader.document.provider == "crengine" then
-        vg[#vg + 1] = VerticalSpan:new{ width = Screen:scaleBySize(16) }
-        vg[#vg + 1] = makeCollapseHeader(_("Reading Background"), "reading_bg")
-
-        if not M._collapsed.reading_bg then
-            vg[#vg + 1] = VerticalSpan:new{ width = Screen:scaleBySize(8) }
-
+    -- 3. Reading Background（「阅读背景」页签）
+    if M._tab == "bg" and Utils.isReflowable(reader.document) then
+        do
             local enabled = rbg_cget(RBG_KEYS.enabled, false) == true
             local function master_label()
                 return (enabled and "✓ " or "  ") .. _("Enable reading background")
@@ -1787,6 +2463,8 @@ end
 function M.init()
     rbg_install_hook()
     rbg_install_footer_transparent()
+    -- 对齐 styletweaks 里那个 css：换设备、清目录、改过开关，都在这里补正。
+    pcall(M.syncUserTweaks)
 end
 
 -- 兜底：模块加载时立即安装钩子

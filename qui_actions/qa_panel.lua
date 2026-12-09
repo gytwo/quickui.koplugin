@@ -180,12 +180,18 @@ function QA.buildPanel(touch_menu)
     if button_scale <= 0 then button_scale = 1 end
     local btn_size = math.floor(base_btn_size * button_scale)
     local icon_size = math.floor(btn_size * 0.52)
-    local label_fs = math.max(6, math.floor(15 * (Utils.getNumber("qa_panel_label_scale_pct") / 100)))
+    -- 字号封顶：scaleBySize 在大屏上会放大很多，面板文字太大会挤成一团。
+    -- 小屏按原比例缩，不受影响。和阅读滑块弹窗用同一个上限。
+    local PANEL_MAX_FS = 18
+    local label_fs = math.min(
+        math.max(6, math.floor(15 * (Utils.getNumber("qa_panel_label_scale_pct") / 100))),
+        PANEL_MAX_FS)
     local label_face = Utils.getFontFace("cfont", label_fs)
-    local medium_size = Utils.scaleBySize(
-        math.max(6, math.floor(12 * (Utils.getNumber("qa_panel_label_scale_pct") / 100)))
-    )
-    local medium_face = Utils.getFontFace("ffont", medium_size)
+    local medium_size = math.min(
+        Utils.scaleBySize(
+            math.max(6, math.floor(12 * (Utils.getNumber("qa_panel_label_scale_pct") / 100)))
+        ),
+        PANEL_MAX_FS)
     local border_sz = 1
     local shape = Utils.getString("qa_panel_shape")
     if shape == "" then shape = "round" end
@@ -776,281 +782,124 @@ function QA.buildPanel(touch_menu)
     -- Frontlight slider
     if Utils.getBool("qa_panel_frontlight") and Device:hasFrontlight() then
         local powerd = Device:getPowerDevice()
-        local fl = {
+        local fl_slider, apply_fl
+        -- 开关记忆，和原来的 ON/OFF 按钮同逻辑（见 git 历史里的 fl_saved_brightness）：
+        --   初始值 = 当前亮度（>0 时）否则最大；
+        --   点标签：亮着 → 先记住当前值再关灯；已关 → 恢复记住的值。
+        --   长按标签：直接恢复记住的值。
+        local fl_cur0 = powerd:frontlightIntensity()
+        local fl_saved = (fl_cur0 and fl_cur0 > powerd.fl_min) and fl_cur0 or powerd.fl_max
+
+        local function fl_apply_intensity(apply, v)
+            if not apply then return end
+            v = math.max(powerd.fl_min, math.min(powerd.fl_max, math.floor(v + 0.5)))
+            apply(v)
+        end
+
+        local fl_row, _slider, _apply = reader_sliders.buildSliderRow({
+            key = "frontlight",
+            label = _("Frontlight"),
             min = powerd.fl_min,
             max = powerd.fl_max,
-            cur = powerd:frontlightIntensity(),
-        }
-        local small_btn_w = Screen:scaleBySize(40)
-        local max_btn_w = Screen:scaleBySize(50)
-        local slider_gap = Screen:scaleBySize(4)
-        local slider_width = inner_w - 2 * small_btn_w - max_btn_w - 3 * slider_gap
-
-        local fl_label = nil
-        if Utils.getBool("qa_panel_slider_show_value") then
-            fl_label = TextWidget:new{
-                text = _("Frontlight") .. ": " .. string.format("%d", math.floor(fl.cur + 0.5)),
-                face = medium_face,
-                max_width = inner_w,
-            }
-        end
-
-        local _dummy = Button:new{ text = "−", width = small_btn_w, show_parent = touch_menu.show_parent, callback = function() end }
-        local btn_height = math.max(30, _dummy:getSize().h)
-
-        local fl_slider = SlimSlider:new{
-            width = slider_width,
-            height = btn_height,
-            minimum = fl.min,
-            maximum = fl.max,
-            value = fl.cur,
-            show_parent = touch_menu.show_parent,
-            enabled = true,
-        }
-
-        local fl_slider_wrapper = InputContainer:new{
-            dimen = Geom:new{ w = slider_width, h = btn_height },
-        }
-        fl_slider_wrapper[1] = fl_slider
-
-        if Utils.getBool("qa_panel_button_hold_edit") then
-            fl_slider_wrapper:registerTouchZones({
-                {
-                    id = "sld_hold_frontlight",
-                    ges = "hold",
-                    screen_zone = { ratio_x = 0, ratio_y = 0, ratio_w = 1, ratio_h = 1 },
-                    handler = function(ges)
-                        local rel_x = ges.pos.x - (fl_slider_wrapper.dimen and fl_slider_wrapper.dimen.x or 0)
-                        local rel_y = ges.pos.y - (fl_slider_wrapper.dimen and fl_slider_wrapper.dimen.y or 0)
-                        if rel_x >= 0 and rel_x <= slider_width and rel_y >= 0 and rel_y <= btn_height then
-                            UIManager:close(touch_menu)
-                            local settings = require("qui_actions/qa_settings")
-                            if settings and settings.showSlidersMenu then
-                                settings.showSlidersMenu(nil, nil)
-                            end
-                            return true
-                        end
-                        return false
-                    end,
-                },
-            })
-        end
-
-        local fl_saved_brightness = (fl.cur > fl.min) and fl.cur or fl.max
-        local fl_toggle_btn
-
-        local function updateFLWidgets()
-            fl_slider:setValue(fl.cur)
-            if fl_label then
-                fl_label:setText(_("Frontlight") .. ": " .. string.format("%d", math.floor(fl.cur + 0.5)))
-            end
-            if fl_toggle_btn then
-                fl_toggle_btn:setText(fl.cur > fl.min and "ON" or "OFF")
-            end
-            UIManager:setDirty(touch_menu.show_parent, "ui")
-        end
-
-        local function setBrightness(intensity)
-            if intensity ~= fl.min and intensity == fl.cur then return end
-            intensity = math.max(fl.min, math.min(fl.max, intensity))
-            powerd:setIntensity(intensity)
-            fl.cur = powerd:frontlightIntensity()
-            updateFLWidgets()
-        end
-
-        local fl_minus = Button:new{
-            text = "−", width = small_btn_w, show_parent = touch_menu.show_parent,
-            callback = function() setBrightness(fl.cur - 1) end,
-            bordersize = 0,
-            background = nil,
-            framebg = nil,
-        }
-
-        local fl_plus = Button:new{
-            text = "＋", width = small_btn_w, show_parent = touch_menu.show_parent,
-            callback = function() setBrightness(fl.cur + 1) end,
-            bordersize = 0,
-            background = nil,
-            framebg = nil,
-        }
-
-        fl_toggle_btn = Button:new{
-            text = fl.cur > fl.min and "ON" or "OFF",
-            width = max_btn_w,
-            show_parent = touch_menu.show_parent,
-            callback = function()
-                if fl.cur > fl.min then
-                    fl_saved_brightness = fl.cur
-                    setBrightness(fl.min)
+            step = 1,
+            default = function() return fl_saved end,
+            get = function() return powerd:frontlightIntensity() end,
+            set = function(v)
+                v = math.max(powerd.fl_min, math.min(powerd.fl_max, math.floor(v + 0.5)))
+                powerd:setIntensity(v)
+                local real = powerd:frontlightIntensity()
+                -- 只有调到非 0 才更新记忆；点标签关灯时不会把 0 记进去。
+                if real and real > powerd.fl_min then fl_saved = real end
+                return real
+            end,
+            -- 点标签：亮着就先记住再关，已关就恢复（和原 ON/OFF 一模一样）
+            on_label_tap = function(apply)
+                local cur = powerd:frontlightIntensity() or powerd.fl_min
+                if cur > powerd.fl_min then
+                    fl_saved = cur
+                    fl_apply_intensity(apply, powerd.fl_min)
                 else
-                    setBrightness(fl_saved_brightness)
+                    fl_apply_intensity(apply, fl_saved)
                 end
             end,
-            bordersize = 0,
-            background = nil,
-            framebg = nil,
-        }
-
-        local fl_row = HorizontalGroup:new{
-            align = "center",
-            fl_minus,
-            HorizontalSpan:new{ width = slider_gap },
-            fl_slider_wrapper,
-            HorizontalSpan:new{ width = slider_gap },
-            fl_plus,
-            HorizontalSpan:new{ width = slider_gap },
-            fl_toggle_btn,
-        }
-
-        local fl_group = VerticalGroup:new{ align = "center" }
-        if fl_label then
-            table.insert(fl_group, fl_label)
-            table.insert(fl_group, VerticalSpan:new{ width = Screen:scaleBySize(6) })
-        end
-        table.insert(fl_group, fl_row)
+            -- 长按标签：恢复记忆值
+            on_label_hold = function(apply)
+                fl_apply_intensity(apply, fl_saved)
+                UIManager:show(Notification:new{
+                    text = string.format(_("Reset to %s"), tostring(fl_saved)),
+                    timeout = 2,
+                })
+            end,
+        }, inner_w, medium_size, touch_menu.show_parent, nil, true)
+        fl_slider, apply_fl = _slider, _apply
 
         table.insert(panel, VerticalSpan:new{ width = Screen:scaleBySize(10) })
-        table.insert(panel, CenterContainer:new{ dimen = Geom:new{ w = panel_w, h = fl_group:getSize().h }, fl_group })
+        table.insert(panel, CenterContainer:new{
+            dimen = Geom:new{ w = panel_w, h = fl_row:getSize().h }, fl_row })
 
         refs.fl_slider = fl_slider
-        refs.setBrightness = setBrightness
+        refs.setBrightness = function(v) if apply_fl then apply_fl(v) end end
     end
 
     -- Warmth slider
     if Utils.getBool("qa_panel_warmth") and Device:hasNaturalLight() then
         local powerd = Device:getPowerDevice()
-        local nl = {
+        local nl_slider, apply_nl
+        -- 开关记忆，规则和前光一致：
+        --   初始值 = 当前值（>最小值时）否则最大值；
+        --   点标签：大于最小值 → 记住当前值并设回最小值；等于最小值 → 恢复到记住的值。
+        local nl_cur0 = powerd:toNativeWarmth(powerd:frontlightWarmth())
+        local nl_saved = (nl_cur0 and nl_cur0 > powerd.fl_warmth_min) and nl_cur0 or powerd.fl_warmth_max
+
+        local function nl_apply_warmth(apply, v)
+            if not apply then return end
+            v = math.max(powerd.fl_warmth_min, math.min(powerd.fl_warmth_max, math.floor(v + 0.5)))
+            apply(v)
+        end
+
+        local nl_row, _slider, _apply = reader_sliders.buildSliderRow({
+            key = "warmth",
+            label = _("Warmth"),
             min = powerd.fl_warmth_min,
             max = powerd.fl_warmth_max,
-            cur = powerd:toNativeWarmth(powerd:frontlightWarmth()),
-        }
-        local small_btn_w = Screen:scaleBySize(40)
-        local max_btn_w = Screen:scaleBySize(50)
-        local slider_gap = Screen:scaleBySize(4)
-        local warmth_slider_w = inner_w - 2 * small_btn_w - max_btn_w - 3 * slider_gap
-
-        local nl_label = nil
-        if Utils.getBool("qa_panel_slider_show_value") then
-            nl_label = TextWidget:new{
-                text = _("Warmth") .. ": " .. string.format("%d", math.floor(nl.cur + 0.5)),
-                face = medium_face,
-                max_width = inner_w,
-            }
-        end
-
-        local _dummy2 = Button:new{ text = "−", width = small_btn_w, show_parent = touch_menu.show_parent, callback = function() end }
-        local btn_height2 = math.max(30, _dummy2:getSize().h)
-
-        local nl_slider = SlimSlider:new{
-            width = warmth_slider_w,
-            height = btn_height2,
-            minimum = nl.min,
-            maximum = nl.max,
-            value = nl.cur,
-            show_parent = touch_menu.show_parent,
-            enabled = true,
-        }
-
-        local nl_slider_wrapper = InputContainer:new{
-            dimen = Geom:new{ w = warmth_slider_w, h = btn_height2 },
-        }
-        nl_slider_wrapper[1] = nl_slider
-
-        if Utils.getBool("qa_panel_button_hold_edit") then
-            nl_slider_wrapper:registerTouchZones({
-                {
-                    id = "sld_hold_warmth",
-                    ges = "hold",
-                    screen_zone = { ratio_x = 0, ratio_y = 0, ratio_w = 1, ratio_h = 1 },
-                    handler = function(ges)
-                        local rel_x = ges.pos.x - (nl_slider_wrapper.dimen and nl_slider_wrapper.dimen.x or 0)
-                        local rel_y = ges.pos.y - (nl_slider_wrapper.dimen and nl_slider_wrapper.dimen.y or 0)
-                        if rel_x >= 0 and rel_x <= warmth_slider_w and rel_y >= 0 and rel_y <= btn_height2 then
-                            UIManager:close(touch_menu)
-                            local settings = require("qui_actions/qa_settings")
-                            if settings and settings.showSlidersMenu then
-                                settings.showSlidersMenu(nil, nil)
-                            end
-                            return true
-                        end
-                        return false
-                    end,
-                },
-            })
-        end
-
-        local nl_saved = (nl.cur > nl.min) and nl.cur or nl.max
-        local nl_toggle_btn
-
-        local function setWarmth(warmth)
-            if warmth == nl.cur then return end
-            warmth = math.max(nl.min, math.min(nl.max, warmth))
-            powerd:setWarmth(powerd:fromNativeWarmth(warmth))
-            nl.cur = powerd:toNativeWarmth(powerd:frontlightWarmth())
-            nl_slider:setValue(nl.cur)
-            if nl_label then
-                nl_label:setText(_("Warmth") .. ": " .. string.format("%d", math.floor(nl.cur + 0.5)))
-            end
-            if nl_toggle_btn then
-                nl_toggle_btn:setText(nl.cur > nl.min and "ON" or "OFF")
-            end
-            UIManager:setDirty(touch_menu.show_parent, "ui")
-        end
-
-        local nl_minus = Button:new{
-            text = "−", width = small_btn_w, show_parent = touch_menu.show_parent,
-            callback = function() setWarmth(nl.cur - 1) end,
-            bordersize = 0,
-            background = nil,
-            framebg = nil,
-        }
-
-        local nl_plus = Button:new{
-            text = "＋", width = small_btn_w, show_parent = touch_menu.show_parent,
-            callback = function() setWarmth(nl.cur + 1) end,
-            bordersize = 0,
-            background = nil,
-            framebg = nil,
-        }
-
-        nl_toggle_btn = Button:new{
-            text = nl.cur > nl.min and "ON" or "OFF",
-            width = max_btn_w, show_parent = touch_menu.show_parent,
-            callback = function()
-                if nl.cur > nl.min then
-                    nl_saved = nl.cur
-                    setWarmth(nl.min)
+            step = 1,
+            default = function() return nl_saved end,
+            get = function() return powerd:toNativeWarmth(powerd:frontlightWarmth()) end,
+            set = function(v)
+                v = math.max(powerd.fl_warmth_min, math.min(powerd.fl_warmth_max, math.floor(v + 0.5)))
+                powerd:setWarmth(powerd:fromNativeWarmth(v))
+                local real = powerd:toNativeWarmth(powerd:frontlightWarmth())
+                -- 只有调到非最小值才更新记忆；点标签设回最小值时不会把最小值记进去。
+                if real and real > powerd.fl_warmth_min then nl_saved = real end
+                return real
+            end,
+            -- 点标签 = 原 ON/OFF 的开关逻辑
+            on_label_tap = function(apply)
+                local cur = powerd:toNativeWarmth(powerd:frontlightWarmth())
+                if cur and cur > powerd.fl_warmth_min then
+                    nl_saved = cur
+                    nl_apply_warmth(apply, powerd.fl_warmth_min)
                 else
-                    setWarmth(nl_saved)
+                    nl_apply_warmth(apply, nl_saved)
                 end
             end,
-            bordersize = 0,
-            background = nil,
-            framebg = nil,
-        }
+            -- 长按标签：恢复记忆值
+            on_label_hold = function(apply)
+                nl_apply_warmth(apply, nl_saved)
+                UIManager:show(Notification:new{
+                    text = string.format(_("Reset to %s"), tostring(nl_saved)),
+                    timeout = 2,
+                })
+            end,
+        }, inner_w, medium_size, touch_menu.show_parent, nil, true)
+        nl_slider, apply_nl = _slider, _apply
 
-        local nl_row = HorizontalGroup:new{
-            align = "center",
-            nl_minus,
-            HorizontalSpan:new{ width = slider_gap },
-            nl_slider_wrapper,
-            HorizontalSpan:new{ width = slider_gap },
-            nl_plus,
-            HorizontalSpan:new{ width = slider_gap },
-            nl_toggle_btn,
-        }
+        table.insert(panel, VerticalSpan:new{ width = Screen:scaleBySize(10) })
+        table.insert(panel, CenterContainer:new{
+            dimen = Geom:new{ w = panel_w, h = nl_row:getSize().h }, nl_row })
 
-        local warmth_group = VerticalGroup:new{ align = "center" }
-        table.insert(warmth_group, VerticalSpan:new{ width = Screen:scaleBySize(12) })
-        if nl_label then
-            table.insert(warmth_group, nl_label)
-            table.insert(warmth_group, VerticalSpan:new{ width = Screen:scaleBySize(6) })
-        end
-        table.insert(warmth_group, nl_row)
-
-        table.insert(panel, CenterContainer:new{ dimen = Geom:new{ w = panel_w, h = warmth_group:getSize().h }, warmth_group })
         refs.nl_slider = nl_slider
-        refs.setWarmth = setWarmth
+        refs.setWarmth = function(v) if apply_nl then apply_nl(v) end end
     end
 
     -- ============================================================
@@ -1059,9 +908,8 @@ function QA.buildPanel(touch_menu)
     do
         local RUI = require("apps/reader/readerui")
         local reader = RUI and RUI.instance
-        local provider = reader and reader.document and reader.document.provider
-        local is_cre = provider == "crengine"
-        local is_pdf = provider == "mupdf" or provider == "kopt"
+        local is_cre = Utils.isReflowable(reader and reader.document)
+        local is_pdf = Utils.isFixedLayout(reader and reader.document)
 
         if is_cre or is_pdf then
             for __, opts in ipairs(reader_sliders.getSliders(reader)) do

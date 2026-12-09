@@ -48,7 +48,6 @@
         qa_panel_bs_hide_finished = true,
         qa_panel_bs_reader_only = false,
         qa_panel_bs_hidden = {},
-        qa_panel_slider_show_value   = false,
         qa_panel_reader_font_size    = true,
         qa_panel_reader_line_spacing = true,
         qa_panel_reader_gamma        = true,
@@ -100,6 +99,14 @@
         qa_common_reading_bg_enabled = false,
         qa_common_reading_bg_transparency = 82,
         qa_common_reading_bg_image = "",
+
+        -- 图片缩放（Reader Sliders → 样式微调 → 图片微调）的全局默认值。
+        -- 默认全关 + 2 倍上限，等于 KOReader 原本的行为。
+        qa_common_image_zoom_scale = 2,
+        qa_common_image_zoom_in_block = false,
+        qa_common_image_zoom_in_inline = false,
+        qa_common_image_zoom_out_block = false,
+        qa_common_image_zoom_out_inline = false,
     
         -- Vertical Bar Settings
         qa_vb_enabled = true,
@@ -335,6 +342,40 @@
         return {}
     end
     
+    -- ============================================================
+    -- Document Provider
+    --
+    -- document.provider 是 KOReader 实际用的渲染引擎，比文件后缀靠谱：
+    --   crengine     EPUB / FB2 / HTML 等重排版文档
+    --   mupdf        PDF（含 kopt 重排模式，它只是 mupdf 的一个选项，
+    --                不是独立 provider —— pdfdocument.lua 里写死 provider = "mupdf"）
+    --   djvulibre    DjVu
+    --   picdocument  图片
+    -- 判断「是不是 PDF」别再用 doc.file:match("%.pdf$")：大写后缀、被改成别名的
+    -- 文件都会漏判。
+    -- ============================================================
+
+    ---@param doc table|nil
+    ---@return string|nil
+    function Utils.providerOf(doc)
+        return doc and doc.provider or nil
+    end
+
+    --- 重排版文档：CSS、文字缩放这类只对它有意义。
+    ---@param doc table|nil
+    ---@return boolean
+    function Utils.isReflowable(doc)
+        return Utils.providerOf(doc) == "crengine"
+    end
+
+    --- 固定版式文档（PDF / DjVu / 图片）。
+    ---@param doc table|nil
+    ---@return boolean
+    function Utils.isFixedLayout(doc)
+        local provider = Utils.providerOf(doc)
+        return provider == "mupdf" or provider == "djvulibre" or provider == "picdocument"
+    end
+
     function Utils.set(key, value)
         local config = _G.__QUICKUI_CONFIG
         if config then
@@ -361,7 +402,7 @@
         local keys = {
             qa_panel = {
                 "qa_panel_enabled", "qa_panel_slots", "qa_panel_frontlight",
-                "qa_panel_warmth", "qa_panel_slider_show_value", "qa_panel_shape",
+                "qa_panel_warmth", "qa_panel_shape",
                 "qa_panel_bg", "qa_panel_labels", "qa_panel_label_scale_pct",
                 "qa_panel_button_size_pct", "qa_panel_button_hold_edit",
                 "qa_panel_settings_on_hold", "qa_panel_rows_per_page", "qa_panel_pager_enabled",
@@ -394,6 +435,12 @@
                 "qa_common_reading_bg_enabled",
                 "qa_common_reading_bg_transparency",
                 "qa_common_reading_bg_image",
+                -- 图片缩放（Reader Sliders → 样式微调 → 图片微调）的全局默认值。
+                "qa_common_image_zoom_scale",
+                "qa_common_image_zoom_in_block",
+                "qa_common_image_zoom_in_inline",
+                "qa_common_image_zoom_out_block",
+                "qa_common_image_zoom_out_inline",
                 -- What an upward swipe from the bottom edge opens. Only a
                 -- chosen view is stored; the default (nil) means "no override"
                 -- and simply stays out of the preset.
@@ -1089,10 +1136,9 @@
                 -- they must stay here rather than at patch time).
                 if not Utils.getBool("qa_bb_reader_enabled", true) then return end
     
-                if Utils.getBool("qa_bb_hide_in_pdf", true) then
-                    local doc = instance.document
-                    local is_pdf = doc and doc.file and doc.file:match("%.pdf$") ~= nil
-                    if is_pdf then return end
+                if Utils.getBool("qa_bb_hide_in_pdf", true)
+                        and Utils.isFixedLayout(instance.document) then
+                    return
                 end
                 bb.registerTouchZones(instance)
             end)
@@ -1127,10 +1173,9 @@
             if not (bb and Utils.getBool("qa_bb_enabled", true)) then return false end
             if not Utils.getBool("qa_bb_reader_enabled", true) then return false end
     
-            if Utils.getBool("qa_bb_hide_in_pdf", true) then
-                local doc = footer.ui and footer.ui.document
-                local is_pdf = doc and doc.file and doc.file:match("%.pdf$") ~= nil
-                if is_pdf then return false end
+            if Utils.getBool("qa_bb_hide_in_pdf", true)
+                    and Utils.isFixedLayout(footer.ui and footer.ui.document) then
+                return false
             end
     
             return true, bb
