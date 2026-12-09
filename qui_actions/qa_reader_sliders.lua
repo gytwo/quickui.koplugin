@@ -32,6 +32,7 @@ local Event           = require("ui/event")
 local ffiUtil         = require("ffi/util")
 local Blitbuffer      = require("ffi/blitbuffer")
 local Button          = require("ui/widget/button")
+local BD              = require("ui/bidi")
 local ButtonDialog    = require("ui/widget/buttondialog")
 local CenterContainer = require("ui/widget/container/centercontainer")
 local MovableContainer = require("ui/widget/container/movablecontainer")
@@ -2038,6 +2039,13 @@ function M.show()
         { id = "bg",      label = _("Reading Background") },
     }
 
+    -- 「样式微调」页里的二级页签。提到这一层是为了左右滑动切页签时能一起循环。
+    local SUBTABS = {
+        { id = "native", label = _("Style Tweaks") },
+        { id = "image",  label = _("Image tweaks") },
+        { id = "table",  label = _("Table tweaks") },
+    }
+
     -- 某页对当前文档没意义时就不给这个页签。
     -- 「样式微调」和「阅读背景」都只对 crengine 文档有效：前者是往 CSS 里塞规则，
     -- 后者是把图片设成页面背景，PDF / DjVu 根本不经过这条链路。
@@ -2114,11 +2122,6 @@ function M.show()
     if M._tab == "tweaks" and Utils.isReflowable(reader.document) then
         do
             -- 二级页签
-            local SUBTABS = {
-                { id = "native", label = _("Style Tweaks") },
-                { id = "image",  label = _("Image tweaks") },
-                { id = "table",  label = _("Table tweaks") },
-            }
             local GAP2 = Screen:scaleBySize(6)
             local sub_w = math.floor((inner_w - GAP2 * (#SUBTABS - 1)) / #SUBTABS)
             local sub_row = HorizontalGroup:new{ align = "center" }
@@ -2422,6 +2425,8 @@ function M.show()
                 "hold_release",
                 "pan",
                 "pan_release",
+                -- swipe 留给下面的左右滑动切页签用（否则会被拿去拖动窗口）
+                "swipe",
             },
             frame,
         }
@@ -2442,6 +2447,15 @@ function M.show()
                     },
                 },
             }
+            self.ges_events.Swipe = {
+                GestureRange:new{
+                    ges = "swipe",
+                    range = Geom:new{
+                        w = Screen:getWidth(),
+                        h = Screen:getHeight(),
+                    },
+                },
+            }
         end
     end
     function PickerDlg:onTap(arg, ges)
@@ -2449,6 +2463,56 @@ function M.show()
             UIManager:close(self)
             _dialog = nil
         end
+        return true
+    end
+    -- 左右滑动切换页签。
+    --
+    -- 把「一级页签 + 样式微调页里的二级页签」摊平成一个序列来循环，例如：
+    --   滑块 → 样式微调(原生) → 样式微调(图片) → 样式微调(表格) → 阅读背景 → 回到滑块
+    -- 这样在样式微调页里继续往同一方向滑，会依次走完三个子页签再进下一页。
+    function PickerDlg:onSwipe(arg, ges)
+        local direction = BD.flipDirectionIfMirroredUILayout(ges.direction)
+        if direction ~= "west" and direction ~= "east" then return false end
+
+        -- 摊平：{ tab = 一级 id, sub = 二级 id|nil }
+        local flat = {}
+        for _idx, tab in ipairs(TABS) do
+            if tab_available(tab.id) then
+                if tab.id == "tweaks" then
+                    for _jdx, sub in ipairs(SUBTABS) do
+                        flat[#flat + 1] = { tab = tab.id, sub = sub.id }
+                    end
+                else
+                    flat[#flat + 1] = { tab = tab.id }
+                end
+            end
+        end
+        if #flat == 0 then return false end
+
+        local cur = 1
+        for i, e in ipairs(flat) do
+            if e.tab == M._tab and (e.sub == nil or e.sub == M._subtweak) then
+                cur = i
+                break
+            end
+        end
+
+        local target = cur
+        if direction == "west" then
+            target = cur + 1                        -- 向左滑 → 后一个
+            if target > #flat then target = 1 end    -- 到末尾绕回开头
+        else
+            target = cur - 1                         -- 向右滑 → 前一个
+            if target < 1 then target = #flat end    -- 到开头绕到末尾
+        end
+        if target == cur then return true end
+
+        local e = flat[target]
+        M._tab = e.tab
+        if e.sub then M._subtweak = e.sub end
+        UIManager:close(self)
+        _dialog = nil
+        M.show()
         return true
     end
 
