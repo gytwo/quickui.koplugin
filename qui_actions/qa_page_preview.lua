@@ -1353,21 +1353,37 @@ function PagePreview:_paintGrid(bb)
     local title = self:_chapterTitle(self._cur_page) or _("—")
     if not self._tw_title then
         self._tw_title = TextWidget:new{
-            text = "", face = Font:getFace("cfont", math.min(S(22), 30)),
+            text = "", face = Font:getFace("cfont", math.min(S(19), 26)),
             fgcolor = Blitbuffer.COLOR_BLACK, truncate_with_ellipsis = true,
         }
     end
-    -- Leave room for the ✕ on the right.
-    local title_max_w = sw - S(16) - S(72)
-    if self._tw_title.width ~= title_max_w then
-        self._tw_title.width = title_max_w
+    -- Leave room for the two buttons on the right (menu then close). Derived from
+    -- the buttons' actual geometry instead of a guessed constant: the title used to
+    -- overrun onto the menu button on long chapter names.
+    local title_x = S(16)
+    local right_limit
+    if self._grid_menu_btn then
+        right_limit = self._grid_menu_btn.x - S(8)
+    elseif self._grid_close_btn then
+        right_limit = self._grid_close_btn.x - S(8)
+    else
+        right_limit = sw - S(16)
+    end
+    local title_max_w = math.max(S(40), right_limit - title_x)
+    -- 必须是 max_width，不是 width：TextWidget 只在 self.max_width 上做截断
+    -- （textwidget.lua:154），设 width 只是布局宽度，长标题照样会画到按钮上。
+    -- 截断走 RenderText:getSubTextByWidth，按 UTF-8 字符退，汉字不会被切坏。
+    if self._tw_title.max_width ~= title_max_w then
+        self._tw_title.max_width = title_max_w
+        self._tw_title.text = nil
+        self._tw_title:setText(title)
     end
     if self._tw_title.text ~= title then
         self._tw_title.text = nil
         self._tw_title:setText(title)
     end
     local tsz = self._tw_title:getSize()
-    self._tw_title:paintTo(bb, S(16), math.floor((self._grid_top - tsz.h) / 2))
+    self._tw_title:paintTo(bb, title_x, math.floor((self._grid_top - tsz.h) / 2))
 
     -- 菜单按钮：≡ 字形，点了关掉预览并打开 KOReader 原生的排版菜单。
     local mbtn = self._grid_menu_btn
@@ -1378,7 +1394,9 @@ function PagePreview:_paintGrid(bb)
         local mglyph = math.min(math.max(12, mr), 30)
         if not self._tw_grid_menu then
             self._tw_grid_menu = TextWidget:new{
-                text = "≡",
+                -- ☰（U+2630）是三条粗横线，占高比 ≡（U+2261）大，
+                -- 和同样字号的 ✕ 放在一起视觉上才平衡。
+                text = "\u{2630}",
                 face = Font:getFace("cfont", mglyph),
                 fgcolor = Blitbuffer.COLOR_BLACK,
             }
@@ -1730,7 +1748,8 @@ function PagePreview:_paintSimple(bb)
     if md then
         if not self._tw_gs_menu then
             self._tw_gs_menu = TextWidget:new{
-                text = "≡",
+                -- ☰（U+2630）：和网格那边同字形，视觉大小才和 ✕ 匹配。
+                text = "\u{2630}",
                 face = Font:getFace("cfont", math.min(S(20), 30)),
                 fgcolor = Blitbuffer.COLOR_BLACK,
             }
