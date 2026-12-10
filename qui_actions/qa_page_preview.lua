@@ -366,7 +366,16 @@ function PagePreview:init()
     self._total_pages = doc.getPageCount and doc:getPageCount() or 1
     if self._total_pages < 1 then self._total_pages = 1 end
 
-    local cur = doc.getCurrentPage and doc:getCurrentPage() or 1
+    -- 不能用 doc:getCurrentPage()：PdfDocument 根本没有这个方法，
+    -- 之前那个 `doc.getCurrentPage and ... or 1` 会一路落到 1，
+    -- 于是不管在哪一页打开都显示第 1 页。
+    -- ReaderUI:getCurrentPage() 是 KOReader 自己的封装：
+    -- 分页模式读 paging.current_page，滚动模式读 document:getCurrentPage()。
+    local cur = 1
+    if self.ui and self.ui.getCurrentPage then
+        local ok, v = pcall(function() return self.ui:getCurrentPage() end)
+        if ok and tonumber(v) then cur = tonumber(v) end
+    end
     self._origin_page = math.max(1, math.min(self._total_pages, tonumber(cur) or 1))
     self._cur_page = tonumber(self.initial_page) or self._origin_page
     self._cur_page = math.max(1, math.min(self._total_pages, self._cur_page))
@@ -2044,12 +2053,40 @@ function PagePreview:_invalidateBookmarkTile(page)
 end
 
 -- Chapter title for a page, or nil when the document has no table of contents.
+--- 当前页所属章节的标题。
+---
+--- 分三级回退：
+---   1. getTocTitleByPage     —— 最精确，只要当前页落在某个目录项上就能拿到
+---   2. getFullTocTitleByPage —— 把各级标题拼起来，目录层级深或页码对不齐时更易命中
+---   3. 书名                   —— 有些 PDF 的大纲是外部链接 / 命名目标，mupdf 解析出的
+---                                page 对不上正文页码，前两级都会落空；此时显示书名，
+---                                总比一条无意义的短横线强
 function PagePreview:_chapterTitle(page)
     local toc = self.ui and self.ui.toc
-    if not (toc and toc.getTocTitleByPage) then return nil end
-    local ok, title = pcall(function() return toc:getTocTitleByPage(page) end)
-    if ok and type(title) == "string" and title ~= "" then
-        return title
+    if toc and toc.getTocTitleByPage then
+        local ok, title = pcall(function() return toc:getTocTitleByPage(page) end)
+        if ok and type(title) == "string" and title ~= "" then
+            return title
+        end
+    end
+    if toc and toc.getFullTocTitleByPage then
+        local ok, chapters = pcall(function() return toc:getFullTocTitleByPage(page) end)
+        if ok and type(chapters) == "table" and #chapters > 0 then
+            -- 拼成「第一章 › 第一节」这样的层级串，取最后两段就够标题区显示了
+            local from = math.max(1, #chapters - 1)
+            local parts = {}
+            for i = from, #chapters do parts[#parts + 1] = chapters[i] end
+            local joined = table.concat(parts, " \u{203A} ")
+            if joined ~= "" then return joined end
+        end
+    end
+    -- 最后兜底：书名
+    local doc = self.ui and self.ui.document
+    if doc then
+        local ok, props = pcall(function() return doc:getProps() end)
+        if ok and props and type(props.title) == "string" and props.title ~= "" then
+            return props.title
+        end
     end
     return nil
 end
